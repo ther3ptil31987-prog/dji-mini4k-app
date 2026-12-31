@@ -1,5 +1,23 @@
 # Mini4K Bridge — scripted control for the DJI Mini 4K (no SDK)
 
+## Fork status
+
+This fork tracks [swigggis/dji-mini4k-app](https://github.com/swigggis/dji-mini4k-app).
+The [Android manifest](app/AndroidManifest.xml) identifies this snapshot as **5.4**
+(version code 24). Building from `main` gives you the development version.
+
+| Version | Test evidence reported by the upstream author |
+| --- | --- |
+| 5.2 | Latest stable version. Flight-tested on a Galaxy Tab A7. |
+| 5.3 and 5.4 | Offline simulation and PC checks only. Device and flight tests are still pending. |
+
+First-person accounts below refer to the upstream author. This fork has no independent
+flight-test results for this update.
+
+See the [build instructions](BUILD.md) and [first-flight checklist](docs/FIRST-FLIGHT.md).
+
+## Overview
+
 A self-built Android app that talks to a **DJI Mini 4K** through the **DJI RC-N1C**
 controller over USB, without DJI's Mobile SDK and without the DJI Fly app. It adds the
 features DJI never gave this model: a live map, waypoint-style photo missions
