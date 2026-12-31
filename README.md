@@ -1,5 +1,23 @@
 # Mini4K Bridge — scripted control for the DJI Mini 4K (no SDK)
 
+## Fork status
+
+This fork tracks [swigggis/dji-mini4k-app](https://github.com/swigggis/dji-mini4k-app).
+The [Android manifest](app/AndroidManifest.xml) identifies this snapshot as **5.4**
+(version code 24). Building from `main` gives you the development version.
+
+| Version | Test evidence reported by the upstream author |
+| --- | --- |
+| 5.2 | Latest stable version. Flight-tested on a Galaxy Tab A7. |
+| 5.3 and 5.4 | Offline simulation and PC checks only. Device and flight tests are still pending. |
+
+First-person accounts below refer to the upstream author. This fork has no independent
+flight-test results for this update.
+
+See the [build instructions](BUILD.md) and [first-flight checklist](docs/FIRST-FLIGHT.md).
+
+## Overview
+
 A self-built Android app that talks to a **DJI Mini 4K** through the **DJI RC-N1C**
 controller over USB, without DJI's Mobile SDK and without the DJI Fly app. It adds the
 features DJI never gave this model: a live map, waypoint-style photo missions
@@ -54,17 +72,22 @@ your own aircraft, at your own risk.
 
 ## Status (be honest about what has actually flown)
 
-**Flown for real:** manual virtual sticks, five "follow" runs of 14–21 s each, and the
-start of a waypoint-style photo mission that was ended early on low battery.
+**Stable: v5.2.** I have flown and tested all functions of 5.1 and 5.2 on my Galaxy Tab A7
+(30 Dec 2026): manual virtual sticks, photo missions, the follow modes with the camera
+tracking the subject, the short-video moves, the phone layout, the language pack and the
+adjustable battery stop.
 
-**Simulated / ground-tested only:** orbit, quick-shots, mapping grids, oblique missions,
-and the gimbal following a person. These pass an extensive offline simulation and a
-closed-loop test on the real tablet, but have **not** been flown yet. The included
-`FIRST-FLIGHT.md` is the checklist for taking them into the air step by step.
+**Pre-releases, not flown:** everything new in 5.3 and 5.4 (listed below). I have not
+started these builds on a device yet; they pass the offline simulation and the checks on
+the PC, nothing more. `docs/FIRST-FLIGHT.md` is the procedure I use for taking new
+functions into the air step by step.
 
 **Known weak spots:** animals are detected poorly; two similar-looking people can be
-swapped for a few seconds (the app pauses and asks instead of silently switching); there
-is no obstacle avoidance.
+swapped for a few seconds (the app pauses and asks instead of silently switching); in
+"follow" close to the minimum distance the aircraft swings between approaching and backing
+off every few seconds (I saw it in a flight log, not fixed yet); after switching back from
+DJI Fly the live view stays black on some phones (see below); there is no obstacle
+avoidance.
 
 **Measured on the real hardware:** stick command → aircraft reaction ≈ 0.05–0.10 s, plus
 ≈ 0.15–0.25 s of inertia. Live video is 1280×720 at ~30 fps and arrives ≈ 100 ms after the
@@ -127,7 +150,56 @@ limit, and sends you to DJI Fly — it does not defeat the gate. Once released, 
   against the real aircraft after a test flight.
 - STOP (hover, pilot takes over) and LAND actions; wind watchdog.
 
-### New since 5.0 (current source: 5.3, work in progress)
+### New in 5.4 (work in progress: PC-tested only, never started on a device)
+
+Missions and planner
+- **Video in every mission type** (area, building, circle, points, corridor), not only photos.
+- **Per-waypoint height, speed and camera tilt**; a **point of interest** the camera keeps
+  looking at while the route is flown; **rounded corners** with an adjustable radius.
+- Two new mission types: **corridor** (roads, paths, lines) and **facade grid** (a vertical
+  photo grid in front of a wall).
+- **Height above ground**: waypoint heights follow the terrain instead of the home point.
+  Uses public elevation tiles (grid 15–30 m, a few metres of error, no trees or buildings),
+  loaded once and cached. Leave generous clearance.
+- **Mission library** (up to 30 named missions), **KML and Litchi-CSV import/export**, and
+  a **flight preview** in the planner.
+- **Own geofence**: draw a polygon in the planner. Missions only start if they lie inside
+  it, follow modes and sequences slide along its edge. The way home may cross it; manual
+  flight is not limited by it.
+- **Yellow circle for the limit without the DJI Fly release**: while the aircraft reports
+  that the release is missing, the planner map and the live map show the radius around the
+  home point in which it accepts the app, and the planner warns when a plan reaches beyond
+  it. This only *shows* the aircraft's own limit; the release gate itself is unchanged.
+
+Flying
+- **Follow this device**: follows the tablet's or phone's own GPS instead of the image,
+  keeps roughly 10 m or more of distance and stays above head height. Needs the location
+  permission.
+- **Spotlight**: you fly with the on-screen sticks, the app keeps yaw and camera on the
+  tapped target.
+
+Operation
+- **Pre-flight check** (link, telemetry, GPS, home point, batteries, card, live view).
+- **Flight log and "find the drone"**: flights with duration, height, distance, battery, and
+  the last position the aircraft reported, kept across app restarts. Stays on the device.
+- **Voice announcements** for battery, height, distance, target loss and the end of an
+  automatic flight (needs a text-to-speech engine on the device).
+- **Flight data next to a video**: subtitles (SRT) and a track (GPX) written while recording.
+- **Feet and miles** for display and announcements.
+
+Checks for 5.4, all on the PC: the full regression run ends with 0 safety violations (plus
+22 known non-safety failures: oscillation, framing, one short-video move); the new tests
+for missions, geofence, device follow and the units/announcements/log code pass; the
+dictionary has no gaps in the six languages. Spotlight, text-to-speech, the location
+prompt, the elevation download and the yellow circle can only be checked on a device and
+have not been.
+
+Planned but **not** built: digital zoom, downloading media from the card and resetting the
+home point (each needs an own capture of the command first), a re-identification network,
+a detector retrained on aerial images, gestures, and RTMP streaming (the aircraft's stream
+has no key frames, so the device would have to re-encode).
+
+### New since 5.0 (5.1 and 5.2 stable, 5.3 pre-release)
 
 - **Video in waypoint missions (5.3)**: in the planner's "Points" mode choose Photos / Video /
   None. With Video the app switches the camera to video when the mission starts, begins
@@ -148,13 +220,12 @@ limit, and sends you to DJI Fly — it does not defeat the gate. Once released, 
   margin in wind or far out — your call, your risk.
 - **Tracking**: "the target suddenly looks different" now only asks you to re-tap when
   another object of the same kind was actually close by; a lone subject whose appearance
-  drifts (light, pose, viewing angle) is simply re-learned. Regression-tested in the
-  simulation, the real-world effect is not yet confirmed in flight.
+  drifts (light, pose, viewing angle) is simply re-learned.
 - **Live view after switching back from DJI Fly — works on some devices only**: after DJI
   Fly the aircraft streamed H.265 with gradual refresh and no key frame at all in the session
-  we logged, so a decoder has nothing clean to start from. The app now requests a key frame
+  I logged, so a decoder has nothing clean to start from. The app now requests a key frame
   (`02/b3`) and starts decoding at the next parameter sets. With that the picture came back
-  on a Galaxy Tab A7 (pilot's observation, no log of it yet). On a Redmi Note 11S it stays
+  on my Galaxy Tab A7 (seen on the screen, no log of it yet). On my Redmi Note 11S it stays
   black: its MediaTek HEVC decoder delivered no picture at all (logged). A fix for such
   devices is open. Since 5.3 the app switches to Android's software HEVC decoder when the
   hardware decoder delivers nothing — an untested attempt. The source still carries
@@ -240,7 +311,7 @@ fetch-deps.sh  downloads ONNX Runtime (MIT)
 
 A note on language: this documentation is in English; the app's interface is written in
 German and translated at display time (six languages, see above); the inline code comments
-are in German (the author's language). The protocol itself is
+are in German (my language). The protocol itself is
 documented in English in `docs/`.
 
 ## License and credits

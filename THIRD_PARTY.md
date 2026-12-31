@@ -27,6 +27,12 @@ authors and keeps its own license; all are GPL-compatible.
   their short labels are treated here as factual protocol identifiers for interoperability;
   the dissector *code* is not included. Credit for the opcode map goes to that project.
 
+## Data fetched at runtime (not bundled)
+
+- **Elevation for "height above ground" (since 5.4):** Terrain Tiles in Terrarium format
+  (Mapzen/Tilezen, hosted in the AWS Open Data registry, `elevation-tiles-prod`). Sources
+  and required attributions: https://github.com/tilezen/joerd/blob/master/docs/attribution.md
+
 ## Not included on purpose
 
 - No decompiled or extracted DJI Fly code, resources or assets (DJI's copyright).

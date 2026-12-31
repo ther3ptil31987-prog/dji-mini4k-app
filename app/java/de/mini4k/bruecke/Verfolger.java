@@ -7,7 +7,8 @@ final class Verfolger implements Flieger.Programm {
     static final String[] NAME={"Nur drehen","Hinterher","Seitlich","Voraus","Umkreisen","Feste Richtung","Wegfliegen","Kreis","Spirale","Bumerang","Kreis mit Fotos"};
     interface Welt { /** Kameraneigung in Grad nach unten */ double neigung(); void foto(); void video(boolean an); void melde(String t); /** Seit wann steht das Livebild, in ms */ default long bildAlter(){ return 0; }
         /** Kamera auf diese Neigung nachfuehren (Grad nach unten), rate = so schnell wandert sie (Grad/s). NaN = stehen lassen. */ default void kamera(double ziel,double rate){}
-        /** Kann die App die Kamera gerade fuehren? Sonst rechnet der Verfolger mit fester Neigung. */ default boolean kameraDa(){ return false; } /** Wann die Neigung gemeldet wurde (ms), 0 = unbekannt. */ default long neigungMs(){ return 0; } }
+        /** Kann die App die Kamera gerade fuehren? Sonst rechnet der Verfolger mit fester Neigung. */ default boolean kameraDa(){ return false; } /** Wann die Neigung gemeldet wurde (ms), 0 = unbekannt. */ default long neigungMs(){ return 0; }
+        /** Ort dieses Geraets {Breite, Laenge, Genauigkeit in m, Alter in ms} oder null (seit 5.4, fuer "Dem Geraet folgen"). */ default double[] geraet(){ return null; } }
 
     /** Verstaerkung klein genug fuer rund 1,3 s Gesamtverzoegerung (Bild, Funk, Traegheit): sonst pendelt die Drohne (Test W). */ private static final double KF=0.65, KT=0.6;
     final int art; private final Werte e; private final Welt w; final Zielort ort=new Zielort(); private final Flieger.Grenzen gr=new Flieger.Grenzen();

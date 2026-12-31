@@ -18,7 +18,7 @@ final class Flieger {
     static final class Auftrag { double[][] wp; /* Breite, Laenge, Hoehe, Blick (NaN = Flugrichtung) */ boolean foto; double tempo=4; int ende=0; /* 0 schweben, 1 zum Startpunkt, 2 landen */
         /** Kameraneigung beim Foto und dazwischen in Grad, NaN = die App laesst die Kamera in Ruhe. */ double neigung=Double.NaN, ruhe=Double.NaN;
         /** Oblique: an jedem Punkt vier Schraegfotos nach Nord, Ost, Sued und West; senkrecht = davor eines nach unten. */ boolean schraeg=false, senkrecht=false;
-        /** nachFoto = Mindestabstand zwischen zwei Fotos, belichtet = so lange nach dem Ausloesen nicht bewegen (ms). */ long nachFoto=1000, belichtet=1000; double[] heim; /* Startpunkt oder null */ double[] kreis; /* Breite, Laenge, Hoehe, Radius, Richtung (1 = im Uhrzeigersinn) oder null */ }
+        /** nachFoto = Mindestabstand zwischen zwei Fotos, belichtet = so lange nach dem Ausloesen nicht bewegen (ms). */ long nachFoto=1000, belichtet=1000; double[] heim; /* Startpunkt oder null */ /** Blickpunkt {Breite, Laenge, Hoehe ueber dem Startpunkt} oder null (seit 5.4): An den Punkten der Mission schaut die Drohne dorthin statt in Flugrichtung, die Kamera neigt sich mit. wp darf je Punkt zwei weitere Werte tragen: eigenes Tempo (0 = wie die Mission) und Kameraneigung ohne Foto (NaN = keine). */ double[] poi; double[] kreis; /* Breite, Laenge, Hoehe, Radius, Richtung (1 = im Uhrzeigersinn) oder null */ }
 
     /** Freies Flugprogramm (Verfolgung, Kurzvideo, Suche ...). Es sagt nur, was es moechte; pruefen, begrenzen und senden tut immer der Flieger. */
     interface Programm { /** Wunsch {Ost, Nord, hoch in m/s, Drehen in Grad/s} oder null = fertig. */ double[] schritt(Lage l); Grenzen grenzen(); /** Schlussmeldung */ String text(); boolean landen(); /** Der Rueckweg selbst darf auch unter der Akku-Reserve fliegen. */ default boolean heimweg(){ return false; }
@@ -43,7 +43,7 @@ final class Flieger {
     volatile int erreicht=0; volatile boolean fliegt=false; volatile int runden=0;
     Flieger(Drohne d){ this.d=d; }
 
-    private static final class Ziel { double la,lo,h,blick; int nr=-1; boolean foto, halt=true, heim=false; /** Kameraneigung beim Foto */ double neigung=Double.NaN; /** gleicher Ort wie das Ziel davor */ boolean bleibt=false; /** schneller als die Mission, 0 = nein */ double tempo=0; Ziel(double a,double o,double z,double b){ la=a; lo=o; h=Math.min(HOCH_MAX,z); blick=b; } }
+    private static final class Ziel { double la,lo,h,blick; int nr=-1; boolean foto, halt=true, heim=false; /** Kameraneigung beim Foto */ double neigung=Double.NaN; /** gleicher Ort wie das Ziel davor */ boolean bleibt=false; /** schneller als die Mission, 0 = nein */ double tempo=0; /** eigenes Tempo zu diesem Punkt, 0 = wie die Mission */ double eigen=0; Ziel(double a,double o,double z,double b){ la=a; lo=o; h=Math.min(HOCH_MAX,z); blick=b; } }
     private final List<Ziel> weg=new ArrayList<>(); private Auftrag a; private Programm prog; private double[] bezug,heim,basis; private final Lage lage=new Lage(); private double anf=ANFAHR, brs=2.5; private int i;
     private double[] von; private long t0,frist,still,nah,fotoZeit,letztesFoto,kamWarte,schlechtWeg,schlechtHoch,schlechtGier,gutWeg,bremst,ohneGps,letzt,gierSeit; private boolean dran,geprueft,neuesZiel,verdorben; private String grund; private boolean landen;
     private double cx,cy,cz,tx,ty,tz; private double[] cf,mf; private double kamSoll; private boolean amBild; private double gier,gf,mg,kursAlt,winkelAlt,winkelSumme; private long osdAlt; private int fotos; private long sd0; private boolean sdGewarnt;
@@ -57,7 +57,7 @@ final class Flieger {
     /** Laeuft gerade ein freies Programm (keine Mission)? */
     synchronized Programm programm(){ return fliegt?prog:null; }
     synchronized boolean los(int n,Auftrag x){
-        if(n!=lauf||fliegt) return false; a=x; prog=null; anf=ANFAHR; brs=2.5; weg.clear(); i=0; double la=d.la(), lo=d.lo(), h=d.hoehe(); runden=0;
+        if(n!=lauf||fliegt) return false; a=x; prog=null; anf=ANFAHR; brs=2.5; weg.clear(); i=0; double la=d.la(), lo=d.lo(), h=d.hoehe(); runden=0; zb=new double[]{la,lo}; zm=zaunMeter(la,lo); zaunSeit=0;
         if(x.kreis!=null){ double[] k=x.kreis, o=meter(k[0],k[1],la,lo); double e=Math.hypot(o[0],o[1]), wx=e<0.5?0:o[0]/e, wy=e<0.5?1:o[1]/e; double[] s=ort(k[0],k[1],wx*k[3],wy*k[3]); double hs=Math.max(h,k[2]), b=Plan.grad(Math.atan2(-wx,-wy));
             weg.add(new Ziel(la,lo,hs,Double.NaN)); weg.add(new Ziel(s[0],s[1],hs,b)); weg.get(1).tempo=reise(x,la,lo,s); weg.add(new Ziel(s[0],s[1],k[2],b)); }
         else { int ab=ab(erreicht,x.wp.length); double[] w=x.wp[ab]; double hs=Math.max(h,w[2]);
@@ -66,7 +66,7 @@ final class Flieger {
             for(int k=ab;k<x.wp.length;k++){ w=x.wp[k];
                 if(x.foto&&x.schraeg){ double[] nach=k+1<x.wp.length?x.wp[k+1]:x.ende==1?x.heim:null; an=richtung(vor,w,an); double[] r=richtungen(an,nach==null?an:richtung(w,nach,an)); vor=w;
                     if(x.senkrecht) weg.add(bild(w,r[0],Gimbal.UNTEN,false)); for(int q=0;q<4;q++) weg.add(bild(w,r[q],x.neigung,q>0||x.senkrecht)); weg.get(weg.size()-1).nr=k; }      // erst mit dem letzten Bild gilt der Punkt als fertig
-                else { Ziel z=new Ziel(w[0],w[1],w[2],w[3]); z.nr=k; z.foto=x.foto; z.neigung=x.neigung; z.halt=x.foto||k==x.wp.length-1; weg.add(z); } }
+                else { Ziel z=new Ziel(w[0],w[1],w[2],w[3]); z.nr=k; z.foto=x.foto; z.neigung=x.neigung; z.halt=x.foto||k==x.wp.length-1; if(w.length>4&&w[4]>0) z.eigen=w[4]; if(!x.foto&&w.length>5&&!Double.isNaN(w[5])) z.neigung=w[5]; weg.add(z); } }
             if(x.ende==1&&x.heim!=null){ double hm=h; for(double[] p:x.wp) hm=Math.max(hm,p[2]); weg.add(new Ziel(w[0],w[1],hm,Double.NaN)); weg.add(new Ziel(x.heim[0],x.heim[1],hm,Double.NaN)); weg.get(weg.size()-1).tempo=reise(x,w[0],w[1],x.heim); for(int k=weg.size()-2;k<weg.size();k++) weg.get(k).heim=true; } }
         basis=x.heim!=null?x.heim:new double[]{la,lo};
         return anfang(); }
@@ -77,7 +77,7 @@ final class Flieger {
     /** Nord, Ost, Sued, West so geordnet, dass die Drohne in Flugrichtung ankommt, immer weiter in eine Richtung dreht und moeglichst mit Blick zum naechsten Punkt endet. */
     static double[] richtungen(double an,double nach){ int s=(int)Math.floorMod(Math.round(an/90),4L), n=(int)Math.floorMod(Math.round(nach/90),4L), dreh=n==(s+1)%4?-1:1; double[] r=new double[4]; for(int q=0;q<4;q++) r[q]=diff(90*Math.floorMod(s+dreh*q,4),0); return r; }
     /** Freies Programm starten. heim = Startpunkt der Drohne oder null (dann gilt der jetzige Ort). */
-    synchronized boolean los(int n,Programm p,double[] h){ if(n!=lauf||fliegt) return false; a=null; prog=p; rand=null; weg.clear(); i=0; bezug=new double[]{d.la(),d.lo()}; heim=h==null?new double[]{0,0}:meter(bezug[0],bezug[1],h[0],h[1]); lage.heim=h!=null; return anfang(); }
+    synchronized boolean los(int n,Programm p,double[] h){ if(n!=lauf||fliegt) return false; a=null; prog=p; rand=null; weg.clear(); i=0; bezug=new double[]{d.la(),d.lo()}; zb=bezug; zm=zaunMeter(bezug[0],bezug[1]); heim=h==null?new double[]{0,0}:meter(bezug[0],bezug[1],h[0],h[1]); lage.heim=h!=null; return anfang(); }
     /** Laufendes Programm gegen ein anderes tauschen (andere Verfolgungsart). Ort, Grenzen und Pruefungen laufen durch. */
     synchronized boolean wechsle(Programm alt,Programm neu){ if(!fliegt||prog!=alt||alt==null||grund!=null) return false; prog=neu; return true; }
     private boolean anfang(){ cx=cy=cz=gier=tx=ty=tz=0; gf=mg=0; cf=new double[3]; mf=new double[3]; von=null; neuesZiel=true; dran=geprueft=false; grund=null; landen=false; amBild=false; kamSoll=Double.NaN; bremst=still=nah=fotoZeit=letztesFoto=kamWarte=windSeit=festSeit=schlechtWeg=schlechtHoch=schlechtGier=gutWeg=ohneGps=0; osdAlt=0; kursAlt=Double.NaN; winkelAlt=Double.NaN; winkelSumme=0; fotos=0; sd0=d.sdFrei(); sdGewarnt=false;
@@ -113,18 +113,21 @@ final class Flieger {
         // ---- Wo bin ich, wohin will ich ----
         if(i>=weg.size()) return a.kreis!=null?kreis(t,dt,alt/1000.0):schluss();
         Ziel z=weg.get(i); double[] p=meter(z.la,z.lo,d.la(),d.lo()); double x=p[0]+vo*alt/1000, y=p[1]+vn*alt/1000, h=d.hoehe()+vh*alt/1000;       // Ort gegen das Ziel, x = Ost, y = Nord
-        if(neuesZiel){ neuesZiel=false; if(von==null) von=new double[]{d.la(),d.lo(),d.hoehe()}; double[] q=meter(z.la,z.lo,von[0],von[1]); von=new double[]{q[0],q[1],von[2]-z.h}; still=nah=fotoZeit=kamWarte=0; amBild=verdorben=false; gierSeit=t; double weit=Math.hypot(von[0],von[1]); frist=t+(long)(1000*(30+3*(weit/Math.min(tempo(),V_PROBE)+Math.abs(von[2])/0.8))); }
+        if(neuesZiel){ neuesZiel=false; if(von==null) von=new double[]{d.la(),d.lo(),d.hoehe()}; double[] q=meter(z.la,z.lo,von[0],von[1]); von=new double[]{q[0],q[1],von[2]-z.h}; still=nah=fotoZeit=kamWarte=0; amBild=verdorben=false; gierSeit=t; if(!z.foto&&!Double.isNaN(z.neigung)&&z.neigung!=kamSoll){ kamSoll=z.neigung; d.kamera(z.neigung); }      // Kameraneigung je Wegpunkt, ohne Foto
+            double weit=Math.hypot(von[0],von[1]); frist=t+(long)(1000*(30+3*(weit/Math.min(tempo(),V_PROBE)+Math.abs(von[2])/0.8))); }
         double D=Math.sqrt(von[0]*von[0]+von[1]*von[1]+von[2]*von[2]), dx=-x, dy=-y, dz=z.h-h, e=Math.hypot(dx,dy), rest=Math.sqrt(e*e+dz*dz), flach=Math.hypot(von[0],von[1]);
         if(t>frist){ bremse("Kommt nicht voran, Wind oder Sperre: angehalten."+stand(),false); return NULL; }
         // ---- Blick ----
-        double soll=!Double.isNaN(z.blick)?z.blick:flach>1.5&&e>1.5?Math.toDegrees(Math.atan2(-von[0],-von[1])):Double.NaN, ge=Double.isNaN(soll)?0:diff(soll,d.kurs()); if(Double.isNaN(soll)||Math.abs(ge)<15) gierSeit=t; else if(t-gierSeit>15000){ bremse("Drohne dreht nicht wie gesteuert: angehalten."+stand(),false); return NULL; }
+        boolean zumPunkt=a.poi!=null&&z.nr>=0&&Double.isNaN(z.blick); double[] bp=zumPunkt?meter(d.la(),d.lo(),a.poi[0],a.poi[1]):null; if(zumPunkt&&Math.hypot(bp[0],bp[1])<2) zumPunkt=false;      // fast senkrecht darueber: Richtung unbestimmt
+        if(zumPunkt){ double nei=Gimbal.grenz(-Math.toDegrees(Math.atan2(h-a.poi[2],Math.hypot(bp[0],bp[1])))); if(Double.isNaN(kamSoll)||Math.abs(nei-kamSoll)>=1){ kamSoll=nei; d.kamera(nei); } }
+        double soll=zumPunkt?Math.toDegrees(Math.atan2(bp[0],bp[1])):!Double.isNaN(z.blick)?z.blick:flach>1.5&&e>1.5?Math.toDegrees(Math.atan2(-von[0],-von[1])):Double.NaN, ge=Double.isNaN(soll)?0:diff(soll,d.kurs()); if(Double.isNaN(soll)||Math.abs(ge)<15) gierSeit=t; else if(t-gierSeit>15000){ bremse("Drohne dreht nicht wie gesteuert: angehalten."+stand(),false); return NULL; }
         // ---- Tempo ----
         double wx,wy,wz;
         if(D<0.5||rest<1){ wx=K*dx; wy=K*dy; wz=K*dz; }
         else { double ux=-von[0]/D, uy=-von[1]/D, uz=-von[2]/D, r=dx*ux+dy*uy+dz*uz, qx=dx-r*ux, qy=dy-r*uy, qz=dz-r*uz, q=Math.sqrt(qx*qx+qy*qy+qz*qz);
             if(q>ABWEG){ bremse("Zu weit vom Weg abgekommen: angehalten."+stand(),false); return NULL; }
             double ve=z.halt?0:durch(z), s=r<0?K*r:Math.min(tempo(),Math.min(Math.sqrt(ve*ve+2*BREMS*r),ve+K*r)); if(uz>0.01) s=Math.min(s,STEIGEN/uz); if(uz<-0.01) s=Math.min(s,SINKEN/-uz);
-            if(Double.isNaN(z.blick)&&flach>1.5&&e>1.5) s*=Math.max(0,Math.min(1,(40-Math.abs(ge))/25));                    // erst drehen, dann fliegen
+            if(Double.isNaN(z.blick)&&!zumPunkt&&flach>1.5&&e>1.5) s*=Math.max(0,Math.min(1,(40-Math.abs(ge))/25));                    // erst drehen, dann fliegen
             double k=Math.min(K,q>0?1.5/q:K); wx=ux*s+qx*k; wy=uy*s+qy*k; wz=uz*s+qz*k; }
         if(e<0.15&&Math.abs(dz)<0.15){ wx=wy=wz=0; }
         // ---- Angekommen? ----
@@ -136,6 +139,8 @@ final class Flieger {
             else still=0; }
         else if(rest<Math.max(1.2,v*0.5)) punkt(z);
         double g=Math.abs(ge)<1||fotoZeit>0?0:grenz(KG*ge,a.schraeg&&(rest>1.5||v>1)?GIER/2:GIER);          // waehrend der Belichtung nicht nachdrehen; Oblique dreht unterwegs um 90 Grad: langsam, sonst driftet eine traege Drohne seitlich weg
+        if(zm!=null){ double[] q=meter(zb[0],zb[1],d.la(),d.lo()), r=zaunGrenze(q[0]+vo*(alt/1000.0+0.6),q[1]+vn*(alt/1000.0+0.6),wx,wy,false); wx=r[0]; wy=r[1];        // Der Weg ist vor dem Start geprueft; hier nur, falls Wind oder ein spaeter gezeichneter Zaun die Drohne an den Rand bringen
+            if(r[2]>0&&v<0.4){ if(zaunSeit==0) zaunSeit=t; if(t-zaunSeit>3000){ bremse("Flugzaun erreicht: angehalten."+stand(),false); return NULL; } } else zaunSeit=0; }
         if(!prueft(t,dt,vn,vo,vh,ge)) return NULL;
         return aus(wx,wy,wz,g,dt); }
 
@@ -164,13 +169,33 @@ final class Flieger {
             else if(s>0.05||kr>gw-1){ double raus=wx*ux+wy*uy, darf=Math.max(-2,0.5*(R-kr)); if(raus>darf){ wx+=(darf-raus)*ux; wy+=(darf-raus)*uy; } }       // will das Programm schweben, wird es nicht zurueckgezogen, solange noch 1 m Luft ist
             if(kr>=R||!prog.wartet()&&Math.hypot(wx-ax,wy-ay)>0.05){ double quer=wx*uy-wy*ux, qm=prog.wartet()?Math.sqrt(0.5*Math.max(1,R)):1.2; if(Math.abs(quer)>qm){ double z=quer-Math.signum(quer)*qm; wx-=z*uy; wy+=z*ux; } }       // feste Fluege wollen nicht am Rand entlang: langsam, sonst pendeln sie um den Punkt davor
             double weg=Math.hypot(wx-ax,wy-ay); zaun=weg>0.02; if(weg>0.05&&ax*ux+ay*uy>0.15) fest=1; }
-        if(fest!=0){ randMs=t; rand=fest==1?(gw<g.weit?"Nicht freigegeben: nur "+Math.round(gw-3):"Grenze erreicht: "+Math.round(gw))+" m um den Startpunkt":(d.drohneWeit()<1e6&&gh<Math.min(grenze(),g.hMax)?"Nicht freigegeben: nur ":"Grenze erreicht: ")+Math.round(gh)+" m hoch"; } else if(rand!=null&&t-randMs>1000) rand=null;
+        // Der Rueckweg darf immer heim, auch durch den Zaun.
+        boolean amZaun=false; if(zm!=null&&!prog.heimweg()){ double ax=wx, ay=wy; double[] r=zaunGrenze(l.x+vo*0.6,l.y+vn*0.6,wx,wy,prog.wartet()); wx=r[0]; wy=r[1]; double weg=Math.hypot(wx-ax,wy-ay); if(weg>0.02) zaun=true; if(weg>0.05&&r[2]>0){ fest=1; amZaun=true; } }
+        if(fest!=0){ randMs=t; rand=fest==1?amZaun?"Flugzaun erreicht":(gw<g.weit?"Nicht freigegeben: nur "+Math.round(gw-3):"Grenze erreicht: "+Math.round(gw))+" m um den Startpunkt":(d.drohneWeit()<1e6&&gh<Math.min(grenze(),g.hMax)?"Nicht freigegeben: nur ":"Grenze erreicht: ")+Math.round(gh)+" m hoch"; } else if(rand!=null&&t-randMs>1000) rand=null;
         // Will ein fester Flug weiter und kommt an der Grenze 5 s lang nicht vom Fleck, ist er zu Ende. Pendeln am Rand zaehlt als Stehen, Entlanggleiten nicht.
-        if(fest==0||prog.wartet()) festSeit=0; else if(festSeit==0||Math.hypot(l.x-festX,l.y-festY)>3){ festSeit=t; festX=l.x; festY=l.y; } else if(t-festSeit>FEST){ bremse(fest==1?"Weiter weg geht es nicht: "+(gw<g.weit?"Drohne nicht freigegeben, nur "+Math.round(gw-3)+" m um den Startpunkt":"höchstens "+Math.round(gw)+" m vom Startpunkt (unter Werte einstellbar)")+". Angehalten":"Höher geht es nicht: "+(gh<g.hMax?"Die Drohne steigt nur bis ":"höchstens ")+Math.round(gh)+" m. Angehalten",false); return NULL; }
+        if(fest==0||prog.wartet()) festSeit=0; else if(festSeit==0||Math.hypot(l.x-festX,l.y-festY)>3){ festSeit=t; festX=l.x; festY=l.y; } else if(t-festSeit>FEST){ bremse(fest==1&&amZaun?"Weiter geht es nicht: Flugzaun erreicht. Angehalten":fest==1?"Weiter weg geht es nicht: "+(gw<g.weit?"Drohne nicht freigegeben, nur "+Math.round(gw-3)+" m um den Startpunkt":"höchstens "+Math.round(gw)+" m vom Startpunkt (unter Werte einstellbar)")+". Angehalten":"Höher geht es nicht: "+(gh<g.hMax?"Die Drohne steigt nur bis ":"höchstens ")+Math.round(gh)+" m. Angehalten",false); return NULL; }
         if(!prueft(t,dt,vn,vo,vh,0)) return NULL;
         anf=w.length>4?w[4]:g.beschl; brs=g.bremse; return aus(wx,wy,wz,grenz(w[3],Math.min(60,g.gier)),dt); }
 
-    private double tempo(){ double v=i<weg.size()?Math.max(a.tempo,weg.get(i).tempo):a.tempo; return Math.min(geprueft?V_MAX:V_PROBE,v); }
+    // ---- Eigener Flugzaun (seit 5.4) ----
+    /** Vieleck aus {Breite, Laenge}, null = keiner. Die Automatik bleibt darin; der Handflug ist nicht betroffen. */ static volatile double[][] zaunFeld;
+    /** So viel Abstand (m) haelt die Automatik zum Zaun. */ static final double ZAUN_LUFT=3; private double[][] zm; private double[] zb; private long zaunSeit=0;       // zm = Zaun in Metern gegen zb
+    static double[][] zaunMeter(double la0,double lo0){ double[][] z=zaunFeld; if(z==null||z.length<3) return null; double[][] r=new double[z.length][]; for(int i=0;i<z.length;i++) r[i]=meter(la0,lo0,z[i][0],z[i][1]); return r; }
+    /** Abstand zum Rand in Metern, innen positiv, aussen negativ. n (oder null) bekommt die Richtung nach draussen am naechsten Randstueck. */
+    static double zaunAbstand(double[][] z,double x,double y,double[] n){ double best=1e18, ex=0, ey=0; for(int i=0;i<z.length;i++){ double[] a=z[i], b=z[(i+1)%z.length]; double dx=b[0]-a[0], dy=b[1]-a[1], q=dx*dx+dy*dy, t=q==0?0:Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/q)), px=a[0]+t*dx, py=a[1]+t*dy, e=Math.hypot(px-x,py-y); if(e<best){ best=e; ex=px-x; ey=py-y; } }
+        boolean in=Plan.drin(x,y,z); if(n!=null){ double l=Math.hypot(ex,ey); n[0]=l<1e-6?0:ex/l*(in?1:-1); n[1]=l<1e-6?0:ey/l*(in?1:-1); } return in?best:-best; }
+    /** Wunsch {Ost, Nord} so begrenzen, dass die Drohne im Zaun bleibt. Auf jedes Randstueck zu nur so schnell, dass sie ZAUN_LUFT davor steht (Bremsen mit 0,7 m/s2, wie beim Umkreis); jedes Stueck begrenzt fuer sich, darum haelt sie auch in Ecken. Draussen sachte zurueck.
+     *  x, y = Ort in Metern gegen zb, schon um die Reaktionszeit vorausgerechnet. Liefert {Ost, Nord, 1 = der Zaun haelt die Drohne gerade auf}. */
+    private double[] zaunGrenze(double kx,double ky,double wx,double wy,boolean gleiten){ double[] n=new double[2]; double ab=zaunAbstand(zm,kx,ky,n), ax=wx, ay=wy;
+        if(ab<=0){ double raus=wx*n[0]+wy*n[1], darf=Math.max(-2,0.5*(ab-ZAUN_LUFT)); if(raus>darf){ wx+=(darf-raus)*n[0]; wy+=(darf-raus)*n[1]; } double quer=wx*n[1]-wy*n[0]; if(Math.abs(quer)>1.2){ double z=quer-Math.signum(quer)*1.2; wx-=z*n[1]; wy+=z*n[0]; } }
+        else for(int runde=0;runde<2;runde++) for(int k=0;k<zm.length;k++){ double[] za=zm[k], ze=zm[(k+1)%zm.length]; double dx=ze[0]-za[0], dy=ze[1]-za[1], qq=dx*dx+dy*dy, u=qq==0?0:Math.max(0,Math.min(1,((kx-za[0])*dx+(ky-za[1])*dy)/qq)), ex=za[0]+u*dx-kx, ey=za[1]+u*dy-ky, e=Math.hypot(ex,ey); if(e<1e-6||e>60) continue; ex/=e; ey/=e;
+            double raus=wx*ex+wy*ey, luft=e-ZAUN_LUFT, darf=luft>0?Math.sqrt(1.4*luft):Math.max(-2,0.5*luft); if(raus>darf){ wx+=(darf-raus)*ex; wy+=(darf-raus)*ey; } }
+        return new double[]{wx,wy,Math.hypot(wx-ax,wy-ay)>0.05&&(ax*n[0]+ay*n[1]>0.15&&ab<ZAUN_LUFT+6||ab<=ZAUN_LUFT+1)?1:0}; }
+    /** Liegt der ganze Weg mit ZAUN_LUFT + 1 m Abstand im Zaun? null = ja oder kein Zaun, sonst der Satz fuer den Piloten. Punkte als {Breite, Laenge}; der erste ist der Ort der Drohne. */
+    static String zaunPasst(List<double[]> weg){ double[][] z=zaunFeld; if(z==null||z.length<3||weg.isEmpty()) return null; double[] o=weg.get(0), alt=null; double[][] m=zaunMeter(o[0],o[1]); int i=0;
+        for(double[] p:weg){ double[] q=meter(o[0],o[1],p[0],p[1]); int n=alt==null?1:(int)Math.max(1,Math.ceil(Math.hypot(q[0]-alt[0],q[1]-alt[1])/2)); for(int k=1;k<=n;k++){ double x=alt==null?q[0]:alt[0]+(q[0]-alt[0])*k/n, y=alt==null?q[1]:alt[1]+(q[1]-alt[1])*k/n; if(zaunAbstand(m,x,y,null)<ZAUN_LUFT+1) return i==0?"Die Drohne steht außerhalb des Flugzauns oder zu dicht an seinem Rand.":"Der Weg verlässt den Flugzaun (vor Punkt "+i+")."; } alt=q; i++; } return null; }
+
+    private double tempo(){ double v=a.tempo; if(i<weg.size()){ Ziel z=weg.get(i); v=z.eigen>0?z.eigen:Math.max(a.tempo,z.tempo); } return Math.min(geprueft?V_MAX:V_PROBE,v); }
     /** Tempo, mit dem ein Punkt ohne Halt durchflogen wird: geradeaus voll, in Ecken langsam. */
     private double durch(Ziel z){ Ziel n=weg.get(i+1); double[] q=meter(z.la,z.lo,n.la,n.lo); double b=Math.hypot(q[0],q[1]), f=Math.hypot(von[0],von[1]); if(b<0.5||f<0.5) return 0.5; double c=-(von[0]*q[0]+von[1]*q[1])/(b*f); return Math.max(0.5,Math.min(a.tempo*Math.max(0,c*c*c*c*Math.signum(c)),Math.sqrt(BREMS*b))); }
     private void punkt(Ziel z){ if(z.nr>=0){ erreicht=z.nr+1; if(fotos>=4&&!sdGewarnt&&sd0>0&&d.sdFrei()>=sd0){ sdGewarnt=true; d.melde("Auf der SD-Karte kommen keine Fotos an!"); } d.neu(); } von=new double[]{z.la,z.lo,z.h}; i++; neuesZiel=true; }

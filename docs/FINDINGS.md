@@ -1,7 +1,7 @@
 # Findings — what works, what doesn't
 
-Worked out from captures of the author's own DJI Mini 4K + RC-N1C. "Confirmed" means seen
-in the author's own recordings or flown; everything else is called out.
+Worked out from captures of my own DJI Mini 4K + RC-N1C. "Confirmed" means seen
+in my own recordings or flown; everything else is called out.
 
 ## Works
 

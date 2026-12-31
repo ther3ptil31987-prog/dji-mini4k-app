@@ -1,7 +1,7 @@
 # Protocol notes (DJI Mini 4K over RC-N1C, DUML/USB)
 
-These are interoperability findings worked out from recordings of the author's own
-aircraft. Opcodes are written `cmdset/cmdid` in hex. Only things seen in the author's own
+These are interoperability findings worked out from recordings of my own
+aircraft. Opcodes are written `cmdset/cmdid` in hex. Only things seen in my own
 captures are treated as confirmed. Human-readable opcode names come from `dji-firmware-tools`
 (see THIRD_PARTY.md).
 

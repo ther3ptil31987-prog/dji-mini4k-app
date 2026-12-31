@@ -70,6 +70,7 @@ final class Minikarte extends FrameLayout implements KartenView.Gast {
                 if(i==done&&m.flieger.fliegt){ p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2f*dd); p.setColor(0xffffffff); c.drawCircle(x,y,7*dd,p); p.setStyle(Paint.Style.FILL); } } }
 
         // Startpunkt
+        { double[] fk=m.freigabeKreis(); if(fk!=null){ float x=karte.px(fk[1]), y=karte.py(fk[0]); MainActivity.maleKreis(c,p,x,y,Math.abs(karte.px(fk[1]+fk[2]/(111320*Math.cos(Math.toRadians(fk[0]))))-x),dd); } }
         if(m.heimOk&&(m.heimLat!=0||m.heimLon!=0)){ float x=karte.px(m.heimLon), y=karte.py(m.heimLat); p.setStyle(Paint.Style.FILL); p.setColor(0xaa101418); c.drawCircle(x,y,8.5f*dd,p); p.setColor(Anzeige.WARN); c.drawCircle(x,y,7f*dd,p); p.setColor(0xff201400); p.setTypeface(Schrift.FETT); p.setTextSize(10*dd); p.setTextAlign(Paint.Align.CENTER); c.drawText("H",x,y+3.6f*dd,p); }
 
         // Drohne

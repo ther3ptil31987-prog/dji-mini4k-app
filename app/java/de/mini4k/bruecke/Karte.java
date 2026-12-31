@@ -41,6 +41,18 @@ final class Kartendaten {
     private static byte[] lies(File f) throws IOException { try(InputStream i=new FileInputStream(f)){ return alles(i); } }
     private void panne(Exception e){ fehler=e instanceof java.net.UnknownHostException||e instanceof java.net.ConnectException||e instanceof java.net.SocketException||String.valueOf(e.getMessage()).contains("EPERM")?"Kein Internet":"Kartendienst antwortet nicht"; fehlerMs=MainActivity.uhr(); Protokoll.i(MainActivity.TAG,"KARTE "+e); }
 
+    // ---- Gelaendehoehen (seit 5.4): Terrarium-Kacheln (Mapzen, AWS Open Data), Raster rund 15 m bei 52 Grad Nord, Hoehen in dm ----
+    static final int GZ=13; private final android.util.LruCache<String,int[]> hoehen=new android.util.LruCache<>(12);
+    /** Gelaendehoehe in m ueber NN, zwischen den Rasterpunkten gemittelt. NaN, solange die Kachel fehlt: Dann wird sie geholt, danach ruft neu. */
+    double gelaende(double la,double lo){ double n=1<<GZ, fx=(lo+180)/360*n, fy=(1-Math.log(Math.tan(Math.toRadians(la))+1/Math.cos(Math.toRadians(la)))/Math.PI)/2*n; final int x=(int)Math.floor(fx), y=(int)Math.floor(fy); final String k="h/"+x+"/"+y; int[] h=hoehen.get(k);
+        if(h==null){ Long s=gesperrt.get(k); if(s!=null&&MainActivity.uhr()<s||!laeuft.add(k)) return Double.NaN;
+            try { netz.execute(()->{ File f=new File(ordner,"hoehe/"+GZ+"/"+x+"/"+y); try { boolean da=f.exists(); byte[] d=da?lies(f):lade("https://s3.amazonaws.com/elevation-tiles-prod/terrarium/"+GZ+"/"+x+"/"+y+".png",null); Bitmap b=BitmapFactory.decodeByteArray(d,0,d.length); if(b==null||b.getWidth()!=256||b.getHeight()!=256){ if(da) f.delete(); throw new IOException("keine Höhendaten"); } if(!da) sichere(f,d);
+                    int[] p=new int[65536]; b.getPixels(p,0,256,0,0,256,256); for(int i=0;i<65536;i++){ int c=p[i]; p[i]=(int)Math.round((((c>>16&255)*256+(c>>8&255)+(c&255)/256.0)-32768)*10); } hoehen.put(k,p); if(!da) fehler=null; neu.run(); }
+                catch(Exception e){ gesperrt.put(k,MainActivity.uhr()+15000); panne(e); neu.run(); } finally { laeuft.remove(k); } }); } catch(RejectedExecutionException e){ laeuft.remove(k); }
+            return Double.NaN; }
+        double px=Math.max(0,Math.min(255,(fx-x)*256-0.5)), py=Math.max(0,Math.min(255,(fy-y)*256-0.5)); int ix=(int)Math.min(254,Math.floor(px)), iy=(int)Math.min(254,Math.floor(py)); double ax=px-ix, ay=py-iy;
+        return ((h[iy*256+ix]*(1-ax)+h[iy*256+ix+1]*ax)*(1-ay)+(h[iy*256+256+ix]*(1-ax)+h[iy*256+256+ix+1]*ax)*ay)/10; }
+
     /** Kachel aus dem Speicher; fehlt sie, wird sie im Hintergrund geholt und null geliefert. */
     Bitmap hol(int l,int z,int x,int y,boolean holen){ String k=l+"/"+z+"/"+x+"/"+y; Bitmap b=mem.get(k); if(b!=null||!holen||leer.contains(k)) return b;
         Long s=gesperrt.get(k); if(s!=null&&MainActivity.uhr()<s) return null; if(!laeuft.add(k)) return null;

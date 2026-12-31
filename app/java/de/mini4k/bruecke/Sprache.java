@@ -21,9 +21,10 @@ final class Sprache {
         if(n==nr&&(n==0||w!=null)) return; Woerter x=null; if(n>0) try(BufferedReader r=new BufferedReader(new InputStreamReader(c.getAssets().open("sprachen.txt"),"UTF-8"))){ x=new Woerter(r,n); } catch(IOException e){ Protokoll.e(MainActivity.TAG,"SPRACHE",e); n=0; } w=x; nr=n; }
 
     /** Uebersetzt; eine Bedeutungsmarke (Laden§Profil) faellt immer weg. */
-    static String t(String s){ Woerter x=w; String r=x==null?s:x.t(s); int i=r==null?-1:r.indexOf('§'); return i<0?r:r.substring(0,i); }
+    /** Fuss und Meilen statt Meter (seit 5.4). Nur die Anzeige: gerechnet und gespeichert wird metrisch. */ static volatile boolean fuss=false;
+    static String t(String s){ Woerter x=w; String r=x==null?s:x.t(s); int i=r==null?-1:r.indexOf('§'); if(i>=0) r=r.substring(0,i); return fuss?Einheit.um(r,nr==1):r; }
     /** Nur die Zahlen anpassen (118,5 oder 118.5). */
-    static String z(String s){ Woerter x=w; return x==null?s:x.zahlen(s); }
+    static String z(String s){ Woerter x=w; String r=x==null?s:x.zahlen(s); return fuss?Einheit.um(r,nr==1):r; }
 
     static void setze(TextView v,String s){ if(s==null) s=""; if(s.equals(v.getTag(TEXT))) return; v.setTag(TEXT,s); zeig(v,s); }
     private static void zeig(TextView v,String s){ String x=t(s); if(v instanceof Button) passe((Button)v,x); v.setText(x); }

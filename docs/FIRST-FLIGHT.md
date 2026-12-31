@@ -2,8 +2,9 @@
 
 Take the automatic features into the air **one step at a time**. Only start a step once the
 previous one ran without surprises. On anything unexpected: **STOP**, then fly on with the
-sticks. So far only "follow" has actually flown (five runs of 14–21 s); everything else,
-including the camera tracking, is simulation-tested only.
+sticks. I have flown and tested all functions of 5.1 and 5.2 (30 Dec 2026, Galaxy Tab A7).
+Everything added in 5.3 and 5.4 is simulation-tested only: I use this checklist for those,
+and for any first flight on a new device or after a larger update.
 
 ## Before every flight, and after every battery swap: the release
 

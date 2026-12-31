@@ -18,6 +18,8 @@ final class BildTeiler {
     private boolean h264=false; private int spsPos=-1, ppsPos=-1, scheibePos=-1;
     private byte[] buf=new byte[1<<16]; private int len=0, scan=0;
     private int letzterNal=-1, letzterPos=0; private boolean hatTeil=false, hatSchluessel=false, hatVps=false, hatSps=false, hatPps=false; private boolean geloggt=false;
+    /** Wohin Diagnosezeilen gehen (am Geraet ins Flugprotokoll); null = nirgends. So bleibt die Klasse ohne Android pruefbar. */ static volatile java.util.function.Consumer<String> diag;
+    private static String hex(byte[] d,int n){ StringBuilder b=new StringBuilder(); for(int i=0;i<n;i++) b.append(String.format("%02x",d[i]&255)); return b.toString(); }
 
     /** Diagnose: Bytes, Bilder, Schluesselbilder und gesehene NAL-Typen (Bitmaske). */
     volatile long bytes=0, typen=0; volatile int bilder=0, schluessel=0;
@@ -53,7 +55,7 @@ final class BildTeiler {
         Bild b=new Bild(); b.daten=java.util.Arrays.copyOf(buf,bis); b.h264=h264; b.schluessel=h264?spsPos>=0&&ppsPos>spsPos&&scheibePos>ppsPos:hatVps&&(hatSchluessel||hatSps&&hatPps);
         if(h264&&b.schluessel&&!hatSchluessel&&gleich(b.daten,spsPos+3,SPS264)&&gleich(b.daten,ppsPos+3,PPS264)){
             b.vorspann=new byte[scheibePos-spsPos+IDR264.length]; System.arraycopy(b.daten,spsPos,b.vorspann,0,scheibePos-spsPos); System.arraycopy(IDR264,0,b.vorspann,scheibePos-spsPos,IDR264.length); }
-        if(!h264&&b.schluessel&&!geloggt){ geloggt=true; Protokoll.i(MainActivity.TAG,"H265KOPF len="+b.daten.length+" d="+Duml.hex(b.daten,Math.min(176,b.daten.length))); }   // DIAG: DJIs echte VPS/SPS/PPS einmal mitschreiben
+        if(!h264&&b.schluessel&&!geloggt){ geloggt=true; java.util.function.Consumer<String> q=diag; if(q!=null) q.accept("H265KOPF len="+b.daten.length+" d="+hex(b.daten,Math.min(176,b.daten.length))); }   // DIAG: DJIs echte VPS/SPS/PPS einmal mitschreiben
         spsPos=ppsPos=scheibePos=-1; bilder++; if(b.schluessel) schluessel++;
         System.arraycopy(buf,bis,buf,0,len-bis); len-=bis; scan=0; letzterNal=-1; letzterPos=0; hatTeil=hatSchluessel=hatVps=hatSps=hatPps=false;
         return b;

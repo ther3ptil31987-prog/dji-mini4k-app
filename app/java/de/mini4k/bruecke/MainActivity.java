@@ -71,6 +71,10 @@ public class MainActivity extends Activity {
     volatile int ctrlDev = -1, lastCtrlDev = -2; /** Drohne in der Luft (03/43 Statusbit 0x04) */ volatile boolean inLuft = false; private int schalterLage = -1; private volatile long schalterMs = -9999;
     /** Was die Drohne selbst zulaesst, siehe Freigabe. */ final Freigabe freigabe = new Freigabe(); private final Wache wache = new Wache(); private boolean freiGemeldet = false, flog = false;
     /** Fehlt der Drohne die Freigabe von DJI Fly? */ boolean gesperrt(){ return freigabe.fehlt(uhr()); }
+    /** Grenze der App ohne Freigabe (seit 5.4), fuer die Karten: {Breite, Laenge, Radius in m} um den Startpunkt, vor dem Setzen um die Drohne. null = freigegeben oder unbekannt. */
+    double[] freigabeKreis(){ if(!gesperrt()) return null; if(heimOk&&(heimLat!=0||heimLon!=0)) return new double[]{heimLat,heimLon,Freigabe.KREIS}; return frisch(osdMs)&&sats>=6&&(lat!=0||lon!=0)?new double[]{lat,lon,Freigabe.KREIS}:null; }
+    /** Zeichnet diese Grenze als gelben Kreis. x, y = Mitte, r = Radius, alles in Pixeln; d = Dichte. */
+    static void maleKreis(android.graphics.Canvas c,android.graphics.Paint p,float x,float y,float r,float d){ p.setPathEffect(null); p.setStyle(android.graphics.Paint.Style.FILL); p.setColor(0x16ffb02e); c.drawCircle(x,y,r,p); p.setStyle(android.graphics.Paint.Style.STROKE); p.setStrokeWidth(4.5f*d); p.setColor(0xaa14181d); c.drawCircle(x,y,r,p); p.setStrokeWidth(2.5f*d); p.setColor(0xffffb02e); c.drawCircle(x,y,r,p); p.setStyle(android.graphics.Paint.Style.FILL); }
     /** Warum die Drohne die App hier nicht annehmen wird, oder null. */ String abweisung(){ return freigabe.warum(uhr(),entfernung()); }
     /** Wurde eben der Schalter C/N/S umgelegt? Dabei nimmt die Drohne der App die Steuerung ab. */ private boolean schalterEben(){ return uhr()-schalterMs<1500; }
     volatile double kurs = Double.NaN, vNord = 0, vOst = 0; long lastKursLog = 0;   // Grad, m/s (03/43 Bytes 28, 18, 20)
@@ -119,7 +123,7 @@ public class MainActivity extends Activity {
         ladeNamen();
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         java.io.File pf=getExternalFilesDir("flug"); Protokoll.an(pf!=null?pf:new java.io.File(getFilesDir(),"flug")); Protokoll.i(TAG,"APP "+version()+" auf "+android.os.Build.MODEL+", Android "+android.os.Build.VERSION.RELEASE);
-        sicht=new Sicht(this); toene=getSharedPreferences("app",0).getBoolean("toene",true); nichtLaden=getSharedPreferences("app",0).getBoolean("nichtLaden",true); maxAnflug=Math.max(ANFLUG_MIN,Math.min(ANFLUG_MAX,getSharedPreferences("app",0).getInt("maxAnflug",300))); zeigeKarte=getSharedPreferences("app",0).getBoolean("karte",true); zeigeSoll=getSharedPreferences("app",0).getBoolean("soll",true); zeigeWaage=getSharedPreferences("app",0).getBoolean("waage",true); waermeAn();
+        BildTeiler.diag=x->Protokoll.i(TAG,x); Sprache.fuss=getSharedPreferences("app",0).getBoolean("fuss",false); ansagen=getSharedPreferences("app",0).getBoolean("ansagen",false); flugbuch=Flugbuch.lies(getSharedPreferences("flugbuch",0).getString("buch",null)); if(ansagen) ttsAn(); sicht=new Sicht(this); toene=getSharedPreferences("app",0).getBoolean("toene",true); nichtLaden=getSharedPreferences("app",0).getBoolean("nichtLaden",true); maxAnflug=Math.max(ANFLUG_MIN,Math.min(ANFLUG_MAX,getSharedPreferences("app",0).getInt("maxAnflug",300))); zeigeKarte=getSharedPreferences("app",0).getBoolean("karte",true); zeigeSoll=getSharedPreferences("app",0).getBoolean("soll",true); zeigeWaage=getSharedPreferences("app",0).getBoolean("waage",true); waermeAn();
         Sprache.lade(this); if(flach()){ Schrift.handy(); if(android.os.Build.VERSION.SDK_INT>=28){ android.view.WindowManager.LayoutParams wl=getWindow().getAttributes(); wl.layoutInDisplayCutoutMode=android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES; getWindow().setAttributes(wl); } }
         setContentView(baueUI());
         holeMission(); zeige(); ui.postDelayed(takt, 500);
@@ -140,7 +144,7 @@ public class MainActivity extends Activity {
     @Override protected void onDestroy() {
         super.onDestroy(); senderAn=false; if(isFinishing()&&Rekorder.an()){ messMerke(false); Rekorder.ende(1500); }
         try { unregisterReceiver(permReceiver); } catch (Exception e) {}
-        sicht.ende(); planer.daten.ende(); if(minikarte!=null) minikarte.ende(); ui.removeCallbacks(takt); live.stopp(); livebild.stopp(); schliesse(); kamThread.shutdownNow(); befehle.shutdownNow(); if(ton!=null) ton.release(); waermeAus();
+        sicht.ende(); planer.daten.ende(); if(minikarte!=null) minikarte.ende(); ui.removeCallbacks(takt); live.stopp(); livebild.stopp(); schliesse(); kamThread.shutdownNow(); befehle.shutdownNow(); if(ton!=null) ton.release(); waermeAus(); ortAus(); if(tts!=null){ try { tts.shutdown(); } catch(RuntimeException e){} tts=null; } if(vd!=null) sichereVd(); sichereBuch();
     }
     @Override protected void onStop(){ super.onStop(); vorn=false; kipp.halt(); if(planer!=null) planer.merke(); flieger.anhalten("App nicht mehr im Vordergrund: angehalten."); if(joyStrom){ padL.los(); padR.los(); vstickAus("App nicht mehr im Vordergrund: Controller steuert"); } }
     /** Zurueck schliesst Planer oder Blatt; die App selbst bleibt bei laufenden Motoren offen. */
@@ -275,10 +279,25 @@ public class MainActivity extends Activity {
         Protokoll.i(TAG,String.format(java.util.Locale.ROOT,"FLUG vor=%.2f rechts=%.2f hoch=%.2f gier=%.1f | kurs=%.1f vN=%.1f vO=%.1f vR=%.1f hoehe=%.1f modus=%d ctrlDev=%d punkt=%d%s",w[0],w[1],w[2],w[3],kurs,vNord,vOst,vRunter,hoehe,modus,ctrlDev,flieger.erreicht,flugOrt()+sicht.spurText())); } }
     /** Ort in Metern ab Startpunkt, damit im Protokoll keine Koordinaten stehen. */
     private String flugOrt(){ if(!heimOk||(heimLat==0&&heimLon==0)) return ""; double[] m=Flieger.meter(heimLat,heimLon,lat,lon); return String.format(java.util.Locale.ROOT," ost=%.1f nord=%.1f akku=%d sats=%d osdAlter=%d",m[0],m[1],akku,sats,uhr()-osdMs); }
+    /** Spotlight (seit 5.4): Im Handflug mit den Bildschirmknueppeln haelt die App Drehung und Kamera auf dem angetippten Ziel; geflogen wird von Hand. Nach jedem App-Start aus. */
+    volatile boolean spot = false; private boolean spotAn = false;
+    // ---- Ort dieses Geraets (seit 5.4), fuer "Dem Geraet folgen" ----
+    private volatile double[] geraetRoh; private android.location.LocationListener ortHorcher;
+    /** {Breite, Laenge, Genauigkeit in m, Alter in ms} oder null. */
+    double[] geraetOrt(){ double[] g=geraetRoh; return g==null?null:new double[]{g[0],g[1],g[2],uhr()-g[3]}; }
+    /** Ortung einschalten. false, wenn die Erlaubnis fehlt (dann wird gefragt) oder das GPS des Geraets aus ist. */
+    boolean ortAn(){ if(checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)!=android.content.pm.PackageManager.PERMISSION_GRANTED){ requestPermissions(new String[]{android.Manifest.permission.ACCESS_FINE_LOCATION},9); sys("Standort erlauben, dann noch einmal tippen"); return false; }
+        if(ortHorcher!=null) return true;
+        try { android.location.LocationManager lm=(android.location.LocationManager)getSystemService(LOCATION_SERVICE); if(!lm.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER)){ sys("Das GPS dieses Geräts ist aus: in den Einstellungen einschalten"); return false; }
+            ortHorcher=new android.location.LocationListener(){ public void onLocationChanged(android.location.Location o){ geraetRoh=new double[]{o.getLatitude(),o.getLongitude(),o.hasAccuracy()?o.getAccuracy():99,uhr()}; } public void onStatusChanged(String p,int s,android.os.Bundle b){} public void onProviderEnabled(String p){} public void onProviderDisabled(String p){} };
+            lm.requestLocationUpdates(android.location.LocationManager.GPS_PROVIDER,500,0,ortHorcher,Looper.getMainLooper()); return true; }
+        catch(Exception e){ ortHorcher=null; sys("Ortung nicht möglich: "+e.getMessage()); return false; } }
+    void ortAus(){ android.location.LocationListener h=ortHorcher; ortHorcher=null; geraetRoh=null; if(h!=null) try { ((android.location.LocationManager)getSystemService(LOCATION_SERVICE)).removeUpdates(h); } catch(Exception e){} }
     void sendeJoy() {
         long now = uhr();
         boolean r = now-rechtsMs<400, l = now-linksMs<400;      // Totmann je Knueppel: ohne frische Beruehrung neutral
         float[] w = Steuerung.werte(tempo, r?rx:0, r?ry:0, l?ly:0, l?lx:0);
+        if (spot) { float[] z = Math.abs(l?lx:0) > 0.3f ? null : sicht.spot(); if (z != null) { w[3] = z[0]; sicht.kamera(z[1], 0); spotAn = true; } else if (spotAn) { spotAn = false; kipp.folge(Double.NaN, 0); } }      // Spotlight: Die App dreht und neigt die Kamera aufs Ziel; ein deutlicher Ausschlag am Drehknueppel hat Vorrang
         if (hoehe>maxHoehe() && w[2]>0) w[2]=0;
         byte[] d = Steuerung.paket(w);
         sende(APP, FC, 0x00, 0x03, 0x8e, d, null);              // DJI: NEEDACK.NO, also keine Quittung erwarten
@@ -303,7 +322,13 @@ public class MainActivity extends Activity {
     private void quittung(Duml.Paket p){ synchronized(offen){ Quittung a=offen.get(p.seq); if(a!=null){ a.daten=p.daten; a.wert=p.daten.length>0?p.daten[0]&0xff:0; offen.notifyAll(); } } }
     static int endeCode(String s){ return "gohome".equals(s)?1:"land".equals(s)?2:0; }
 
-    static final int REQ_MISSION = 7;
+    static final int REQ_MISSION = 7, REQ_EXPORT = 8; private volatile String exportText;
+    /** Plan als KML oder Litchi-CSV speichern (seit 5.4); Android fragt, wohin. */
+    void exportiere(double[][] wp,boolean foto,double tempo,boolean kml){
+        if(motoren||flieger.fliegt){ sys("Datei nur am Boden speichern (Motoren aus)"); return; }
+        exportText=kml?Tausch.kml(wp,"Mission"):Tausch.litchi(wp,foto,tempo);
+        Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(kml?"application/vnd.google-earth.kml+xml":"text/comma-separated-values").putExtra(Intent.EXTRA_TITLE,kml?"mission.kml":"mission.csv");
+        try { startActivityForResult(i, REQ_EXPORT); } catch(Exception e){ sys("Dateiauswahl fehlt: "+e); } }
     /** Öffnet Androids Dateiauswahl (Downloads) für eine Missionsdatei aus dem Planer. */
     void ladeMission(){
         // Hinter der Dateiauswahl kann Android die App bei vollem RAM beenden -> im Flug waere die Steuerung weg.
@@ -315,6 +340,8 @@ public class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int req,int res,Intent data){
         super.onActivityResult(req,res,data);
+        if(req==REQ_EXPORT){ final String t=exportText; exportText=null; if(res!=RESULT_OK||data==null||data.getData()==null||t==null) return; final android.net.Uri ziel=data.getData();
+            new Thread(()->{ try(java.io.OutputStream o=getContentResolver().openOutputStream(ziel)){ o.write(t.getBytes("UTF-8")); sys("Datei gespeichert"); } catch(Exception e){ sys("Datei NICHT gespeichert: "+e.getMessage()); } },"export").start(); return; }
         if(req!=REQ_MISSION || res!=RESULT_OK || data==null || data.getData()==null) return;
         final android.net.Uri uri=data.getData();
         new Thread(()->{
@@ -323,7 +350,9 @@ public class MainActivity extends Activity {
                 java.io.ByteArrayOutputStream o=new java.io.ByteArrayOutputStream(); byte[] b=new byte[8192]; int n;
                 try(InputStream is=getContentResolver().openInputStream(uri)){
                     while((n=is.read(b))>0){ o.write(b,0,n); if(o.size()>1000000) throw new Exception("Datei zu groß"); } }
-                org.json.JSONObject m=new org.json.JSONObject(o.toString("UTF-8"));
+                final String text=o.toString("UTF-8"); final java.util.List<double[]> fremd=Tausch.lies(text);
+                if(fremd!=null){ ui.post(()->{ if(!planer.offen()) planerAuf(); if(planer.offen()) planer.importiere(fremd); }); Protokoll.i(TAG,"MISSION IMPORT KML/CSV, "+fremd.size()+" Punkte"); return; }      // fremde Formate gehen in den Planer, nicht direkt in die Luft
+                org.json.JSONObject m=new org.json.JSONObject(text);
                 String info=pruefeMission(m);
                 missionJson=m; missionInfo=info; missionPunkte=punkte(m); merkeMission(); sys("Mission geladen: "+info); Protokoll.i(TAG,"MISSION IMPORT ok: "+info);
             } catch(Exception e){ sys("Datei NICHT geladen: "+e.getMessage()); Protokoll.i(TAG,"MISSION IMPORT abgelehnt: "+e.getMessage()); }
@@ -354,12 +383,14 @@ public class MainActivity extends Activity {
         if(!typ.equals("gitter")) throw new Exception("unbekannter Typ "+typ);
         org.json.JSONArray w=m.getJSONArray("wegpunkte"); int n=w.length();
         bereich("Wegpunkte",n,2,Flieger.MAX); bereich("Tempo",m.getDouble("tempo_ms"),1,15);
-        double la0=0,lo0=0,weg=0,tief=999,hoch=0; int blick=0;
+        double la0=0,lo0=0,h0=0,weg=0,tief=999,hoch=0; int blick=0;
         for(int i=0;i<n;i++){ org.json.JSONObject p=w.getJSONObject(i); double la=p.getDouble("lat"),lo=p.getDouble("lon");
-            ort(la,lo); bereich("Höhe WP"+i,p.getDouble("hoehe"),5,120); tief=Math.min(tief,p.getDouble("hoehe")); hoch=Math.max(hoch,p.getDouble("hoehe")); if(p.has("blick")){ bereich("Blick WP"+i,p.getInt("blick"),-180,180); blick++; }
+            ort(la,lo); bereich("Höhe WP"+i,p.getDouble("hoehe"),5,120); tief=Math.min(tief,p.getDouble("hoehe")); hoch=Math.max(hoch,p.getDouble("hoehe")); if(p.has("blick")){ bereich("Blick WP"+i,p.getInt("blick"),-180,180); blick++; } if(p.has("tempo")) bereich("Tempo WP"+i,p.getDouble("tempo"),1,15); if(p.has("neigung")) bereich("Kamera WP"+i,p.getDouble("neigung"),Gimbal.UNTEN,Gimbal.OBEN);
             if(i>0){ float[] e=new float[1]; android.location.Location.distanceBetween(la0,lo0,la,lo,e);
-                bereich("Abstand WP"+(i-1)+"-"+i,e[0],0.5,2000); weg+=e[0]; }
-            la0=la; lo0=lo; }
+                double s3=Math.hypot(e[0],p.getDouble("hoehe")-h0); bereich("Abstand WP"+(i-1)+"-"+i,s3,0.5,2000); weg+=s3; }      // seit 5.4 zaehlt auch die Hoehe: Die Fassade fliegt senkrecht uebereinander
+            la0=la; lo0=lo; h0=p.getDouble("hoehe"); }
+        if(m.has("kamerawinkel")) bereich("Kamerawinkel",m.getDouble("kamerawinkel"),Gimbal.UNTEN,Gimbal.OBEN); if(m.optBoolean("video")&&m.has("ruhe")) bereich("Kamerawinkel",ruhe(m),Gimbal.UNTEN,Gimbal.OBEN);
+        if(m.has("blickpunkt")){ org.json.JSONObject b=m.getJSONObject("blickpunkt"); ort(b.getDouble("lat"),b.getDouble("lon")); bereich("Höhe des Blickpunkts",b.optDouble("hoehe",0),0,120); }
         if(blick!=0&&blick!=n) throw new Exception("Blickrichtung nur bei "+blick+" von "+n+" Punkten");
         String art=m.optString("aufnahme"); int je=1; if(!art.isEmpty()){ boolean o=art.equals("oblique"); if(!o&&!art.equals("orthofoto")) throw new Exception("unbekannte Aufnahme "+art); bereich("Kamera zwischen den Fotos",ruhe(m),Gimbal.UNTEN,Gimbal.OBEN);
             if(o){ bereich("Kamerawinkel",m.getDouble("neigung"),Gimbal.UNTEN,Gimbal.OBEN); je=jeSchraeg(m); } }
@@ -386,11 +417,20 @@ public class MainActivity extends Activity {
     private Flieger.Auftrag auftrag(org.json.JSONObject m) throws Exception { Flieger.Auftrag a=new Flieger.Auftrag(); a.nachFoto=kamera.da()&&kamera.format()!=Kamera.JPEG?3000:1000; if(heimOk&&(heimLat!=0||heimLon!=0)) a.heim=new double[]{heimLat,heimLon};       // RAW braucht laenger zum Speichern
         if(m.getString("typ").equals("kreis")){ org.json.JSONObject k=m.getJSONObject("kreis"); double r=k.getDouble("radius_m"); a.wp=new double[0][]; a.kreis=new double[]{k.getDouble("lat"),k.getDouble("lon"),k.getDouble("hoehe_m"),r,"cw".equals(k.optString("richtung","cw"))?1:-1}; a.tempo=Math.max(0.5,Math.toRadians(k.getDouble("winkel_degs"))*r); return a; }
         org.json.JSONArray w=m.getJSONArray("wegpunkte"); a.wp=new double[w.length()][]; a.foto=w.getJSONObject(0).optBoolean("foto",true); a.tempo=m.optDouble("tempo_ms",4); a.ende=endeCode(m.optString("ende","gohome"));
-        for(int i=0;i<a.wp.length;i++){ org.json.JSONObject q=w.getJSONObject(i); a.wp[i]=new double[]{q.getDouble("lat"),q.getDouble("lon"),q.getDouble("hoehe"),q.has("blick")?q.getInt("blick"):Double.NaN}; }
+        for(int i=0;i<a.wp.length;i++){ org.json.JSONObject q=w.getJSONObject(i); a.wp[i]=new double[]{q.getDouble("lat"),q.getDouble("lon"),q.getDouble("hoehe"),q.has("blick")?q.getInt("blick"):Double.NaN,q.optDouble("tempo",0),q.has("neigung")?q.getDouble("neigung"):Double.NaN}; }
+        if(m.has("blickpunkt")){ org.json.JSONObject b=m.getJSONObject("blickpunkt"); a.poi=new double[]{b.getDouble("lat"),b.getDouble("lon"),b.optDouble("hoehe",0)}; }
         if(kamera.da()) a.belichtet=1000+(long)(1000*Kamera.sekunden(kamera.zeitReal())); aufnahme(m,a); return a; }          // lange Belichtung: so lange stillhalten
     /** Kameraangaben der Missionsdatei. Orthofoto immer senkrecht, auch bei Missionen von vor 4.8; ohne Angabe bleibt die Kamera am Raedchen. */
-    static void aufnahme(org.json.JSONObject m,Flieger.Auftrag a) throws Exception { String art=m.optString("aufnahme"); if(!a.foto||art.isEmpty()&&!m.optString("kamera").startsWith("Kamera senkrecht")) return;
+    static void aufnahme(org.json.JSONObject m,Flieger.Auftrag a) throws Exception { String art=m.optString("aufnahme");
+        if(m.has("kamerawinkel")){ a.neigung=a.ruhe=m.getDouble("kamerawinkel"); return; }                // Fassade: fester Winkel beim Foto und dazwischen
+        if(!a.foto){ if(m.optBoolean("video")&&m.has("ruhe")) a.ruhe=ruhe(m); return; }                    // Video ueber Flaeche oder Korridor: Die App haelt den Winkel
+        if(art.isEmpty()&&!m.optString("kamera").startsWith("Kamera senkrecht")) return;
         a.neigung=Gimbal.UNTEN; a.ruhe=ruhe(m); if(art.equals("oblique")){ a.schraeg=true; a.senkrecht=jeSchraeg(m)==5; a.neigung=m.getDouble("neigung"); } }
+    /** Bleibt die Mission ab Punkt ab im eigenen Flugzaun, samt Anflug und Heimweg? null = ja oder kein Zaun. */
+    String zaunPasst(Flieger.Auftrag a,int ab){ if(Flieger.zaunFeld==null) return null; java.util.List<double[]> l=new java.util.ArrayList<>(); l.add(new double[]{lat,lon});
+        if(a.kreis!=null) for(int i=0;i<=36;i++){ double w=Math.toRadians(i*10); l.add(new double[]{a.kreis[0]+a.kreis[3]*Math.cos(w)/110540,a.kreis[1]+a.kreis[3]*Math.sin(w)/(111320*Math.cos(Math.toRadians(a.kreis[0])))}); }
+        else { for(int i=Math.max(0,ab);i<a.wp.length;i++) l.add(a.wp[i]); if(a.ende==1&&a.heim!=null) l.add(a.heim); } return Flieger.zaunPasst(l); }
+    /** Traegt ein Punkt eine eigene Kameraneigung (ohne Foto)? */ static boolean eigeneNeigung(Flieger.Auftrag a){ if(a.foto||a.wp==null) return false; for(double[] w:a.wp) if(w.length>5&&!Double.isNaN(w[5])) return true; return false; }
     /** Mission und Fortschritt ueberleben Akkuwechsel und Neustart der App; in der Drohne gilt sie danach nie als geladen. */
     private String gemerkt=""; private org.json.JSONObject gemerktJson=null;
     private synchronized void merkeMission(){ String k=flieger.erreicht+""; if(missionJson==gemerktJson&&k.equals(gemerkt)) return; android.content.SharedPreferences.Editor e=getSharedPreferences("mission",0).edit().putInt("erreicht",flieger.erreicht); if(missionJson!=gemerktJson){ if(missionJson==null) e.remove("json"); else e.putString("json",missionJson.toString()); } e.apply(); gemerkt=k; gemerktJson=missionJson; }
@@ -405,28 +445,28 @@ public class MainActivity extends Activity {
         if(modus==12||modus==33||modus==15){ sys("Erst Landung oder Rückflug beenden"); return; } String nein=sicht.auto(); if(nein==null) nein=abweisung(); if(nein!=null){ sys(nein); return; }
         if(sats<8||(lat==0&&lon==0)){ sys("Zu wenig GPS ("+sats+" Satelliten)"); return; }
         int noetig=Math.max(Flieger.AKKU_START,Reserve.noetig(Math.max(0,entfernung()),hoehe)+2); if(!frisch(akkuMs)||akku<noetig){ sys("Akku zu leer für eine Mission: "+akku+" %, nötig sind "+noetig+" %"); return; }
-        try { final Flieger.Auftrag a=auftrag(missionJson); final boolean stellt=!Double.isNaN(a.ruhe); if(stellt&&!gimbalDa()){ sys("Kamera meldet ihre Neigung nicht"); return; }
+        try { final Flieger.Auftrag a=auftrag(missionJson); final boolean stellt=!Double.isNaN(a.ruhe)||a.poi!=null||eigeneNeigung(a); if(stellt&&!gimbalDa()){ sys("Kamera meldet ihre Neigung nicht"); return; }
             final boolean kreis=!stueckweise(); int ab=kreis?0:Flieger.ab(flieger.erreicht,missionZahl()); org.json.JSONObject z=kreis?missionJson.getJSONObject("kreis"):missionJson.getJSONArray("wegpunkte").getJSONObject(ab);
             float[] e=new float[1]; android.location.Location.distanceBetween(lat,lon,z.getDouble("lat"),z.getDouble("lon"),e);
             if(e[0]>maxAnflug){ sys("Zu weit weg: "+weit(e[0])+", eingestellt sind höchstens "+weit(maxAnflug)+" (im Planer änderbar)"); return; }
-            String zuViel=freigabe.passt(uhr(),a,ab); if(zuViel!=null){ sys(zuViel); return; }
+            String zuViel=freigabe.passt(uhr(),a,ab); if(zuViel==null) zuViel=zaunPasst(a,ab); if(zuViel!=null){ sys(zuViel); return; }
             // Akku immer bis zum ersten Punkt und zurueck rechnen, auch das Steigen: Am 29.12.2026 war er nach dem Steigen auf 109 m leer, ohne einen einzigen Punkt
             double oben=Math.max(hoehe,z.getDouble(kreis?"hoehe_m":"hoehe")), v=e[0]>Flieger.WEIT?Math.max(a.tempo,Flieger.REISE):a.tempo; float[] r=new float[]{e[0]+(float)Math.max(0,entfernung())}; if(a.heim!=null) android.location.Location.distanceBetween(a.heim[0],a.heim[1],z.getDouble("lat"),z.getDouble("lon"),r); int fern=Reserve.fuerAnflug(e[0],v,oben-hoehe,r[0],oben); if(akku<fern){ sys("Akku reicht nicht bis zum ersten Punkt ("+weit(e[0])+" weit, "+Math.round(oben)+" m hoch) und zurück: "+akku+" %, nötig sind "+fern+" %"); return; }
-            final boolean video=!kreis&&!a.foto&&missionJson.optBoolean("video"); String film=!video?"":filmt?"\nEs läuft schon eine Aufnahme: Sie bleibt an, die App beendet sie nicht.":"\nVideo: Die Aufnahme läuft vom ersten bis zum letzten Punkt."+(karteFrei>=0&&karteFrei<1000?"\nAchtung: Auf der SD-Karte ist kaum noch Platz.":"");
+            final boolean video=!a.foto&&missionJson.optBoolean("video"); String film=!video?"":filmt?"\nEs läuft schon eine Aufnahme: Sie bleibt an, die App beendet sie nicht.":(kreis?"\nVideo: Die Aufnahme läuft, bis du STOPP drückst.":"\nVideo: Die Aufnahme läuft vom ersten bis zum letzten Punkt.")+(karteFrei>=0&&karteFrei<1000?"\nAchtung: Auf der SD-Karte ist kaum noch Platz.":"");
             int fotos=!a.foto?0:(a.wp.length-ab)*(!a.schraeg?1:a.senkrecht?5:4); String platz=fotosFrei>=0&&fotos>fotosFrei?"\nAchtung: Es kommen noch "+fotos+" Fotos, auf die SD-Karte passen "+fotosFrei:""; if(video) platz=film;
-            frage(ab>0?"Mission fortsetzen?":"Mission starten?",missionInfo+"\n"+(kreis?"Mittelpunkt: ":ab>0?"Weiter ab Punkt "+(ab+1)+": ":"Erster Punkt: ")+weit(e[0])+" entfernt"+(e[0]>Flieger.WEIT?", etwa "+Math.max(1,Math.round(e[0]/v/60))+" min":"")+"\nAkku "+akku+" %, "+sats+" Satelliten"+(!kreis&&endeCode(missionJson.optString("ende","gohome"))==1&&!heimOk?"\nStartpunkt unbekannt: bleibt am letzten Punkt stehen":"")+platz+"\n\n"+(stellt?"Die App stellt die Kamera: beim Foto "+Plan.neigung(a.neigung)+(a.senkrecht?" und senkrecht":"")+", sonst "+Plan.neigung(a.ruhe)+".":"Kamera am Rad eingestellt?")+" Weg frei von Bäumen und Leitungen?"+(e[0]>500?" So weit weg siehst du die Drohne kaum. Die Höhe zählt ab dem Startpunkt, nicht über dem Gelände dort.":"")+"\n"+(knueppelDa()?"Abbrechen: STOPP oder einen Knüppel am Controller bewegen.":"Abbrechen: STOPP. Der Controller meldet seine Knüppel nicht, sie brechen nicht ab!"),"Zum Losfliegen halten",()->missionLos());
+            frage(ab>0?"Mission fortsetzen?":"Mission starten?",missionInfo+"\n"+(kreis?"Mittelpunkt: ":ab>0?"Weiter ab Punkt "+(ab+1)+": ":"Erster Punkt: ")+weit(e[0])+" entfernt"+(e[0]>Flieger.WEIT?", etwa "+Math.max(1,Math.round(e[0]/v/60))+" min":"")+"\nAkku "+akku+" %, "+sats+" Satelliten"+(!kreis&&endeCode(missionJson.optString("ende","gohome"))==1&&!heimOk?"\nStartpunkt unbekannt: bleibt am letzten Punkt stehen":"")+platz+"\n\n"+(a.poi!=null?"Die App richtet Drohne und Kamera auf den Blickpunkt.":!stellt?"Kamera am Rad eingestellt?":!a.foto?(Double.isNaN(a.ruhe)?"Die App stellt die Kamera an den Punkten mit eigener Neigung.":"Die App hält die Kamera auf "+Plan.neigung(a.ruhe)+"."):"Die App stellt die Kamera: beim Foto "+Plan.neigung(a.neigung)+(a.senkrecht?" und senkrecht":"")+", sonst "+Plan.neigung(a.ruhe)+".")+" Weg frei von Bäumen und Leitungen?"+(e[0]>500?" So weit weg siehst du die Drohne kaum. Die Höhe zählt ab dem Startpunkt, nicht über dem Gelände dort.":"")+"\n"+(knueppelDa()?"Abbrechen: STOPP oder einen Knüppel am Controller bewegen.":"Abbrechen: STOPP. Der Controller meldet seine Knüppel nicht, sie brechen nicht ab!"),"Zum Losfliegen halten",()->missionLos());
         } catch(Exception x){ sys("Mission-Fehler: "+x.getMessage()); }
     }
     void missionLos(){
         if(!scharf||joyStrom||!motoren||flieger.fliegt||sicht.auto()!=null){ sys("Nicht gestartet: Zustand hat sich geändert"); return; }
-        final Flieger.Auftrag a; try{ a=auftrag(missionJson); }catch(Exception e){ sys("Mission-Fehler: "+e.getMessage()); return; } String nein=abweisung(); if(nein==null) nein=freigabe.passt(uhr(),a,Flieger.ab(flieger.erreicht,missionZahl())); if(nein!=null){ sys(nein); return; }
+        final Flieger.Auftrag a; try{ a=auftrag(missionJson); }catch(Exception e){ sys("Mission-Fehler: "+e.getMessage()); return; } String nein=abweisung(); if(nein==null) nein=freigabe.passt(uhr(),a,Flieger.ab(flieger.erreicht,missionZahl())); if(nein==null) nein=zaunPasst(a,a.kreis!=null?0:Flieger.ab(flieger.erreicht,missionZahl())); if(nein!=null){ sys(nein); return; }
         notfall.ende(); serie=false; final int h=halt, n=flieger.nummer(); sys("Übernehme die Steuerung …"); filmPlan=0;
-        final boolean video=!a.foto&&a.kreis==null&&missionJson.optBoolean("video")&&!filmt;
+        final boolean video=!a.foto&&missionJson.optBoolean("video")&&!filmt;
         new Thread(()->{ try {
             if(a.foto){ sende(APP,CAM,0x40,0x02,0xe1,new byte[]{KCODE[0]},"Modus Foto"); Thread.sleep(400); }
             else if(video){ sende(APP,CAM,0x40,0x02,0xe1,new byte[]{KCODE[1]},"Modus Video"); ui.post(()->{ kameraModus=1; kamModusMs=uhr(); zeige(); }); Thread.sleep(450); }
-            if(holeSteuerung(h)&&scharf&&!joyStrom&&h==halt&&vorn&&flieger.los(n,a)){ ui.post(()->{ if(reiter==3) blattZu(); }); if(video){ filmVon=flieger.erreicht; if(a.wp.length-Flieger.ab(filmVon,a.wp.length)<2) filmStart(); else filmPlan=1; }      // nur noch ein Punkt offen: gleich aufnehmen
-                sys(video?"Mission läuft. Video ab dem ersten Punkt. Abbruch: STOPP":"Mission läuft. Abbruch: STOPP"); Protokoll.i(TAG,"FLIEGER los, "+a.wp.length+" Punkte ab "+flieger.erreicht+", Tempo "+a.tempo+", Knueppelmeldung "+knueppelDa()); }
+            if(holeSteuerung(h)&&scharf&&!joyStrom&&h==halt&&vorn&&flieger.los(n,a)){ ui.post(()->{ if(reiter==3) blattZu(); }); if(video){ filmVon=flieger.erreicht; filmBisEnde=a.kreis!=null; if(a.kreis!=null||a.wp.length-Flieger.ab(filmVon,a.wp.length)<2) filmStart(); else filmPlan=1; }      // nur noch ein Punkt offen: gleich aufnehmen
+                sys(!video?"Mission läuft. Abbruch: STOPP":a.kreis!=null?"Mission läuft. Abbruch: STOPP":"Mission läuft. Video ab dem ersten Punkt. Abbruch: STOPP"); Protokoll.i(TAG,"FLIEGER los, "+a.wp.length+" Punkte ab "+flieger.erreicht+", Tempo "+a.tempo+", Knueppelmeldung "+knueppelDa()); }
             else gibZurueck(h);
         } catch(Exception e){ sys("Mission-Fehler: "+e.getMessage()); } },"mission-los").start();
     }
@@ -470,7 +510,7 @@ public class MainActivity extends Activity {
     /** Fuer das IFrame-Anfordern: Stand der Videobytes und wann zuletzt ein IDR angefordert wurde. */
     private volatile long videoBytesAlt = 0, iframeMs = 0;
     /** Video in der Punkte-Mission (seit 5.3): 0 = keins, 1 = wartet auf den ersten Punkt, 2 = Aufnahme von der App gestartet. filmVon = Stand von flieger.erreicht beim Losfliegen. */
-    private volatile int filmPlan = 0, filmVon = 0; private volatile long filmSeit = 0; private volatile boolean filmGewarnt = false, filmLief = false;
+    private volatile int filmPlan = 0, filmVon = 0; private volatile long filmSeit = 0; private volatile boolean filmGewarnt = false, filmLief = false, filmBisEnde = false;
     private void filmStart(){ filmPlan=2; filmSeit=uhr(); filmLief=filmGewarnt=false; if(!filmt) sende(APP,CAM,0x40,0x02,0x02,new byte[]{1},"MISSION REC"); sys("Video läuft"); }
     private void filmStopp(){ if(filmt||uhr()-filmSeit<4000){ sende(APP,CAM,0x40,0x02,0x02,new byte[]{0},"MISSION STOP"); sys("Video beendet"); } }
     /** Im Sendetakt: Aufnahme am ersten Punkt starten, am letzten oder beim Ende der Mission beenden. Eine Aufnahme, die der Pilot selbst gestartet hat, fasst die App nie an. */
@@ -478,7 +518,7 @@ public class MainActivity extends Activity {
         if(!flieger.fliegt){ filmPlan=0; if(z==2) filmStopp(); return; }
         if(z==1){ if(flieger.erreicht!=filmVon) filmStart(); return; }
         if(filmt) filmLief=true;
-        if(flieger.erreicht>=missionZahl()){ filmPlan=0; filmStopp(); }
+        if(!filmBisEnde&&flieger.erreicht>=missionZahl()){ filmPlan=0; filmStopp(); }
         else if(!filmLief&&!filmGewarnt&&uhr()-filmSeit>4000){ filmGewarnt=true; sys("Video startet nicht: bitte von Hand auslösen"); } }
     private volatile boolean senderAn = true;
     /** 20 Hz im festen Raster: Rechenzeit und verspaetetes Aufwachen verschieben den naechsten Schlag nicht. */
@@ -722,7 +762,7 @@ public class MainActivity extends Activity {
     @Override public void onConfigurationChanged(android.content.res.Configuration c) { super.onConfigurationChanged(c); padL.los(); padR.los(); lage(); int vor=Sprache.nr; Sprache.lade(this); if(vor!=Sprache.nr) neuBeschriften(); }
     /** Andere Anzeigesprache, ohne Neustart: Die Verbindung zum Controller bleibt stehen. -1 = wie am Geraet. */
     void sprache(int n){ Sprache.merke(this,n); neuBeschriften(); }
-    private void neuBeschriften(){ Sprache.neu(wurzel); if(reiter>=0) blattAuf(reiter); if(linkAuf) try{ startForegroundService(new Intent(this, Dienst.class)); }catch(RuntimeException e){} zeige(); }
+    private void neuBeschriften(){ ttsSprache(); Sprache.neu(wurzel); if(reiter>=0) blattAuf(reiter); if(linkAuf) try{ startForegroundService(new Intent(this, Dienst.class)); }catch(RuntimeException e){} zeige(); }
 
     // ---- Rueckfrage mit Halte-Knopf ----
     void frage(String titel,String inhalt,String halten,Runnable tat){
@@ -807,6 +847,7 @@ public class MainActivity extends Activity {
             if(gesperrt()){ titel("Drohne nicht freigegeben"); hinweis("Sie fliegt jetzt höchstens 30 m hoch und 50 m weit. V-Stick, Folgen und Mission gehen nur bis 20 m um den Startpunkt, dahinter nimmt sie die App nicht an.\n\nFreigeben kann nur DJI Fly: am Boden öffnen, warten, bis das Kamerabild da ist, Hinweise zur Flugzone bestätigen, wieder hierher wechseln. Die Drohne dabei anlassen. Nach jedem Akkuwechsel ist es wieder nötig."); if(!motoren) aktion("DJI Fly öffnen",BLAU,v -> djiFly()); }
             titel("Zustand"); wert("Flugmodus der Drohne",()->frisch(osdMs)?modusName(modus):"–"); wert("Steuerung liegt bei",()->!frisch(osdMs)?"–":ctrlDev==0?"Controller":ctrlDev==1?"App":ctrlName(ctrlDev)); wert("Satelliten",()->frisch(osdMs)?sats+"  (Güte "+gpsStufe+" von 5)":"–"); wert("Kurs",()->frisch(osdMs)&&!Double.isNaN(kurs)?Math.round((kurs+360)%360)+"°":"–"); wert("Startpunkt",()->heimOk?"gesetzt":"–");
             titel("Akku für den Rückweg"); wert("Nötig von hier",()->frisch(akkuMs)?Reserve.noetig(Math.max(0,entfernung()),hoehe)+" %":"–"); wert("Flugzeit bis dahin",()->frisch(akkuMs)&&motoren?Math.round(Reserve.minuten(akku,Math.max(0,entfernung()),hoehe))+" min":"–");
+            titel("Sprachansagen"); wahl(new String[]{"Aus","An"},ansagen?1:0,i -> { ansagen=i==1; getSharedPreferences("app",0).edit().putBoolean("ansagen",ansagen).apply(); if(ansagen){ ttsAn(); if(ttsBereit) sprich("Ansagen eingeschaltet"); } blattAuf(0); }); hinweis("Sagt Akku, Höhe, Entfernung, Zielverlust und das Ende eines automatischen Flugs an. Braucht die Sprachausgabe des Geräts.");
             titel("Warntöne"); wahl(new String[]{"Aus","An"},toene?1:0,i -> { toene=i==1; getSharedPreferences("app",0).edit().putBoolean("toene",toene).apply(); if(toene) ton(Warner.ZIEL); blattAuf(0); }); hinweis("Ziel verloren, automatischer Flug zu Ende, Akku reicht nur noch für den Rückweg, Funk weg. Lautstärke wie Medien.");
             titel("Grenzen der App"); schalter("Bergmodus",berg,an->bergSchalter(an)); wert("Steigen bis",()->Math.round(maxHoehe())+" m ab Startpunkt"); wert("Grenze in der Drohne",()->{ double g=freigabe.hoechst(uhr()); return g<1e6?Math.round(g)+" m ab Startpunkt"+(gesperrt()?", nicht freigegeben":""):drohneMax<0?"–":drohneMax+" m ab Startpunkt"; }); if(drohneMax<0&&linkAuf&&frisch(osdMs)) new Thread(()->{ int g=liesDrohneMax(); if(g>0) drohneMax=g; },"grenze-lesen").start(); String[] an=new String[(ANFLUG_MAX-ANFLUG_MIN)/100+1]; for(int i=0;i<an.length;i++) an[i]=weit(ANFLUG_MIN+100*i); regler("Weg zur Mission höchstens",an,(maxAnflug-ANFLUG_MIN)/100,i -> setzeAnflug(ANFLUG_MIN+100*i));
             titel("Anzeige"); schalter("Positionskarte",zeigeKarte,an2 -> { zeigeKarte=an2; getSharedPreferences("app",0).edit().putBoolean("karte",an2).apply(); zeige(); });
@@ -819,11 +860,19 @@ public class MainActivity extends Activity {
             titel("Übertragung ins WLAN"); hinweis("Zeigt das Livebild in VLC auf anderen Geräten im Heimnetz."); aktion(live.an()?"Übertragung stoppen":"Übertragung starten",live.an()?ROT:BLAU,v -> { liveToggle(); blattAuf(2); }); wert("Zuschauer",()->live.an()?""+live.zuschauer():"–"); }
         if(n==3){ titel("Mission"); wert("Geplant",()->missionInfo==null?"nein":"ja"); wert("Fortschritt",()->!stueckweise()?(flieger.fliegt?flieger.runden+" Runden":"–"):flieger.erreicht==0?missionZahl()+" Punkte":flieger.erreicht+" von "+missionZahl()); TextView mi=hinweis(""); blattWerte.add(()->{ String x=missionInfo==null?"Noch keine Mission.":missionInfo; Sprache.setze(mi,x); });
             aktion("1   Auf der Karte planen",FELD,v -> planerAuf()); aktion(flieger.erreicht>0?"2   Mission fortsetzen":"2   Mission fliegen",BLAU,v -> missionStart()); if(flieger.erreicht>0&&!flieger.fliegt){ hinweis("Weiter geht es ab Punkt "+(Flieger.ab(flieger.erreicht,missionZahl())+1)+"."); aktion("Von vorn beginnen",FELD,v -> { if(flieger.fliegt) return; flieger.ende(); flieger.erreicht=0; merkeMission(); blattAuf(3); }); } else hinweis("Die App fliegt die Drohne selbst. Controller und dieses Gerät müssen verbunden bleiben, die App im Vordergrund. Abbrechen mit STOPP"+(knueppelDa()?" oder einem Knüppel am Controller.":".")); aktion("Datei aus Downloads laden",0,v -> ladeMission()); }
-        if(n==4){ titel("Sprache"); final int sw=Sprache.wahl(this); wahl(new String[]{"Wie am Gerät",Woerter.NAME[0],Woerter.NAME[1]},sw<2?sw+1:-1,i -> sprache(i-1)); abstand(); wahl(new String[]{Woerter.NAME[2],Woerter.NAME[3],Woerter.NAME[4],Woerter.NAME[5]},sw-2,i -> sprache(i+2));
+        if(n==4){ titel("Vorflug-Check"); wert("Ergebnis",()->{ int o=0; for(String[] z:vorflug()) if(z[2].equals("0")) o++; return o==0?"Bereit":o==1?"1 Punkt offen":o+" Punkte offen"; });
+            for(int i=0;i<vorflug().size();i++){ final int k=i; wert(vorflug().get(k)[0],()->{ String[] z=vorflug().get(k); return (z[2].equals("1")?"ok: ":z[2].equals("0")?"offen: ":"")+z[1]; }); }
+            hinweis("Was die App selbst prüfen kann. Kompass, Propeller und Luftraum bleiben deine Sache.");
+            titel("Sprache"); final int sw=Sprache.wahl(this); wahl(new String[]{"Wie am Gerät",Woerter.NAME[0],Woerter.NAME[1]},sw<2?sw+1:-1,i -> sprache(i-1)); abstand(); wahl(new String[]{Woerter.NAME[2],Woerter.NAME[3],Woerter.NAME[4],Woerter.NAME[5]},sw-2,i -> sprache(i+2));
+            titel("Einheiten"); wahl(new String[]{"Meter","Fuß"},Sprache.fuss?1:0,i -> { Sprache.fuss=i==1; getSharedPreferences("app",0).edit().putBoolean("fuss",Sprache.fuss).apply(); neuBeschriften(); }); hinweis("Nur die Anzeige und die Ansagen. Regler rasten weiter in Metern ein.");
+            titel("Flugbuch"); wert("Flüge",()->flugbuch.fluege.isEmpty()?"–":flugbuch.fluege.size()+", zusammen "+Math.round(flugbuch.gesamtSek()/60.0)+" min, "+weit(flugbuch.gesamtM())); wert("Letzter Flug",()->flugbuch.fluege.isEmpty()?"–":flugZeile(flugbuch.fluege.get(0))); aktion("Flugbuch zeigen",FELD,v -> zeigeFlugbuch());
+            titel("Drohne finden"); wert("Zuletzt gemeldet",()->{ double[] o=flugbuch.ort; if(o==null) return "–"; long s=Math.max(0,(System.currentTimeMillis()-flugbuch.ortZeit)/1000); return (s<90?"vor "+s+" s":s<5400?"vor "+Math.round(s/60.0)+" min":"vor "+Math.round(s/3600.0)+" h")+", "+Math.round(o[2])+" m hoch"; }); wert("Ort",()->{ double[] o=flugbuch.ort; return o==null?"–":String.format(java.util.Locale.ROOT,"%.6f, %.6f",o[0],o[1]); }); aktion("In der Karten-App zeigen",FELD,v -> zeigeDrohne());
+            hinweis("Der letzte Ort, den die Drohne gemeldet hat, auch nach einem Verbindungsabriss oder App-Neustart. Bleibt auf diesem Gerät.");
             titel("Drohne"); wert("Akku",()->frisch(akkuMs)?akku+" %":"–"); wert("Spannung",()->frisch(akkuMs)?String.format(L,"%.2f V",spannung):"–"); wert("Startsperre",()->!frisch(osdMs)?"–":startFail==0?"keine":String.format("Code 0x%02x",startFail));
             titel("Controller"); wert("Akku",()->frisch(rcAkkuMs)?rcAkku+" %":"–"); wert("USB",()->linkAuf?"verbunden":"getrennt"); wert("Knüppelmeldung",()->knueppelDa()?"ja":"nein");
             titel("App"); wert("Version",()->version()); aktion("Protokoll ein/aus",FELD,v -> { logAn=!logAn; logScroll.setVisibility(logAn?View.VISIBLE:View.GONE); log.setText(logText()); });
             wert("Flugprotokoll",()->{ java.io.File f=Protokoll.datei(); return f==null?"–":f.getName().replace(".txt","")+", "+Math.max(1,f.length()/1024)+" kB"; }); hinweis("Liegt unter Android/data/"+getPackageName()+"/files/flug, die letzten 12 bleiben. Keine Koordinaten darin.");
+            wert("Flugdaten zum Video",()->vd!=null?"läuft, "+vd.zahl()+" Zeilen":vdLetzte==null?"–":vdLetzte); hinweis("Läuft im Flug eine Videoaufnahme, schreibt die App Untertitel (SRT) und eine Spur (GPX) nach files/videodaten. Die SRT-Datei wie das Video benennen, dann zeigt der Player Höhe, Entfernung und Tempo. Enthält Koordinaten.");
             wert("Messung",()->Rekorder.an()?String.format(L,"läuft, %.1f MB",Rekorder.datei().length()/1e6):"aus"); hinweis("Knopf „Messen“ rechts: zeichnet alles außer dem Bild auf. Enthält Koordinaten und Seriennummern, nicht weitergeben. Liegt unter files/messung und bleibt, bis du sie löschst."); }
         if(n>=Folgen.AB) folgen.blatt(n-Folgen.AB);
         for(Runnable x:blattWerte) x.run(); blatt.setVisibility(View.VISIBLE);
@@ -870,7 +919,7 @@ public class MainActivity extends Activity {
     long meldungMs=0;
     /** Anzeige 4x je Sekunde, unabhaengig vom Datenstrom. */
     final Runnable takt = new Runnable(){ public void run(){
-        sicht.takt(); warne(); messTakt(); frischeUI(); folgen.zeige(); planer.takt(); long s=schreibt; if(s!=0&&uhr()-s>1500&&!klemmt){ klemmt=true; sys("Controller nimmt keine Daten an: am Controller übernehmen"); } else if(s==0) klemmt=false;
+        sicht.takt(); warne(); messTakt(); buchTakt(); videoTakt(); frischeUI(); folgen.zeige(); planer.takt(); long s=schreibt; if(s!=0&&uhr()-s>1500&&!klemmt){ klemmt=true; sys("Controller nimmt keine Daten an: am Controller übernehmen"); } else if(s==0) klemmt=false;
         if(meldung.getAlpha()==1 && uhr()-meldungMs>6000) meldung.animate().alpha(0).setDuration(400);
         ui.postDelayed(this,250); } };
 
@@ -896,7 +945,42 @@ public class MainActivity extends Activity {
     private boolean klemmt=false; volatile boolean toene=true; private final Warner warner=new Warner(); private android.media.ToneGenerator ton;
     /** Toene fuer alles, was der Pilot wissen muss, ohne aufs Display zu sehen. Die Lautstaerke bleibt, wie sie am Geraet eingestellt ist. */
     private void warne(){ if(berg&&motoren&&hoehe>120){ if(!hochGewarnt){ hochGewarnt=true; sys("Über 120 m ab Startpunkt: Höhe über Grund prüfen"); if(toene) ton(Warner.ZIEL); } } else if(hoehe<115) hochGewarnt=false;
-        int w=warner.pruefe(uhr(),motoren,flieger.fliegt,sicht.verfolger()!=null,sicht.zustand(),frisch(akkuMs)?akku:-1,Reserve.noetig(Math.max(0,entfernung()),hoehe),osdMs==0?0:uhr()-osdMs); if(w==Warner.KEIN) return; Protokoll.i(TAG,"TON "+w); if(w==Warner.AKKU) sys("Akku "+akku+" %: jetzt zurückfliegen"); if(toene) ton(w); }
+        int w=warner.pruefe(uhr(),motoren,flieger.fliegt,sicht.verfolger()!=null,sicht.zustand(),frisch(akkuMs)?akku:-1,Reserve.noetig(Math.max(0,entfernung()),hoehe),osdMs==0?0:uhr()-osdMs); if(ansagen){ String a=ansage.pruefe(uhr(),motoren,frisch(akkuMs)?akku:-1,hoehe,entfernung(),w,Sprache.fuss); if(a!=null) sprich(a); } if(w==Warner.KEIN) return; Protokoll.i(TAG,"TON "+w); if(w==Warner.AKKU) sys("Akku "+akku+" %: jetzt zurückfliegen"); if(toene) ton(w); }
+    // ---- Sprachansagen (seit 5.4) ----
+    volatile boolean ansagen=false; private final Ansage ansage=new Ansage(); private android.speech.tts.TextToSpeech tts; private volatile boolean ttsBereit=false;
+    private void ttsAn(){ if(tts!=null) return; try { tts=new android.speech.tts.TextToSpeech(getApplicationContext(),st -> { if(st==android.speech.tts.TextToSpeech.SUCCESS) ttsSprache(); else { ttsBereit=false; sys("Auf diesem Gerät ist keine Sprachausgabe installiert: Ansagen bleiben stumm"); } }); } catch(RuntimeException e){ tts=null; sys("Sprachausgabe startet nicht: Ansagen bleiben stumm"); } }
+    private void ttsSprache(){ android.speech.tts.TextToSpeech q=tts; if(q==null) return; try { int r=q.setLanguage(new java.util.Locale(Woerter.KURZ[Sprache.nr])); ttsBereit=r!=android.speech.tts.TextToSpeech.LANG_MISSING_DATA&&r!=android.speech.tts.TextToSpeech.LANG_NOT_SUPPORTED; if(!ttsBereit) sys("Die Sprachausgabe dieses Geräts kann diese Sprache nicht: Ansagen bleiben stumm"); } catch(RuntimeException e){ ttsBereit=false; } }
+    void sprich(String s){ android.speech.tts.TextToSpeech q=tts; Protokoll.i(TAG,"ANSAGE "+s); if(q!=null&&ttsBereit) try { q.speak(Sprache.t(s),android.speech.tts.TextToSpeech.QUEUE_ADD,null,"a"); } catch(RuntimeException e){} }
+    // ---- Flugbuch und letzter Ort (seit 5.4) ----
+    Flugbuch flugbuch=new Flugbuch();
+    private void buchTakt(){ if(flugbuch.takt(System.currentTimeMillis(),frisch(osdMs)&&uhr()-osdMs<1500,motoren,lat,lon,hoehe,entfernung(),frisch(akkuMs)?akku:0)) sichereBuch(); }
+    private void sichereBuch(){ try { getSharedPreferences("flugbuch",0).edit().putString("buch",flugbuch.text()).apply(); } catch(RuntimeException e){} }
+    private static String flugZeile(Flugbuch.Flug f){ return (f.sek<90?f.sek+" s":Math.round(f.sek/60.0)+" min")+", "+Math.round(f.hoch)+" m hoch, "+weit(f.weit)+" weit, Akku "+f.akkuVon+" → "+f.akkuBis+" %"; }
+    private void zeigeFlugbuch(){ StringBuilder b=new StringBuilder(); java.text.SimpleDateFormat d=new java.text.SimpleDateFormat("dd.MM.yy HH:mm",java.util.Locale.ROOT); for(Flugbuch.Flug f:flugbuch.fluege) b.append(d.format(new java.util.Date(f.start))).append("   ").append(Sprache.t(flugZeile(f))).append("\n");
+        new android.app.AlertDialog.Builder(this).setTitle(Sprache.t("Flugbuch")).setMessage(b.length()==0?Sprache.t("Noch kein Flug aufgezeichnet."):b.toString().trim()).setPositiveButton("OK",null).show(); }
+    private void zeigeDrohne(){ double[] o=flugbuch.ort; if(o==null){ sys("Die Drohne hat noch keinen Ort gemeldet"); return; } try { startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(String.format(java.util.Locale.ROOT,"geo:%.6f,%.6f?q=%.6f,%.6f(Mini4K)",o[0],o[1],o[0],o[1])))); } catch(RuntimeException e){ sys("Keine Karten-App installiert: Ort steht oben"); } }
+    private int geraetAkku(){ try { return ((android.os.BatteryManager)getSystemService(BATTERY_SERVICE)).getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY); } catch(RuntimeException e){ return -1; } }
+    // ---- Vorflug-Check (seit 5.4) ----
+    private java.util.List<String[]> vfListe; private long vfMs=0;
+    /** Je Zeile {Name, Wert, "1" = in Ordnung, "0" = offen, "" = nur zur Kenntnis}. */
+    java.util.List<String[]> vorflug(){ long j=uhr(); if(vfListe!=null&&j-vfMs<200) return vfListe; java.util.List<String[]> l=new java.util.ArrayList<>(); boolean daten=frisch(osdMs)&&j-osdMs<1500, ak=frisch(akkuMs), rk=frisch(rcAkkuMs), bild=j-livebild.letztesMs<600; int g=geraetAkku();
+        l.add(new String[]{"Controller",linkAuf?"verbunden":"getrennt",linkAuf?"1":"0"}); l.add(new String[]{"Flugdaten",daten?"kommen an":"keine",daten?"1":"0"});
+        l.add(new String[]{"GPS",sats+" Satelliten",daten&&sats>=8&&(lat!=0||lon!=0)?"1":"0"}); l.add(new String[]{"Startpunkt",heimOk?"gesetzt":"noch nicht gesetzt",heimOk?"1":"0"});
+        l.add(new String[]{"Akku Drohne",ak?akku+" %":"–",ak&&akku>=Math.max(30,Flieger.AKKU_MIN+5)?"1":"0"}); l.add(new String[]{"Akku Controller",rk?rcAkku+" %":"–",rk&&rcAkku>=20?"1":"0"}); l.add(new String[]{"Akku dieses Geräts",g<0?"–":g+" %",g<0?"":g>=20?"1":"0"});
+        l.add(new String[]{"Speicherkarte",fotosFrei<0?"unbekannt":fotosFrei==0?"voll oder fehlt":"Platz für "+fotosFrei+" Fotos",fotosFrei<0?"":fotosFrei>0?"1":"0"});
+        l.add(new String[]{"Startsperre",!daten?"–":startFail==0?"keine":String.format("Code 0x%02x",startFail),daten&&startFail==0?"1":"0"}); l.add(new String[]{"Livebild",bild?"läuft":"steht",bild?"1":"0"});
+        l.add(new String[]{"Freigabe von DJI Fly",!daten?"–":gesperrt()?"fehlt, Höhe und Entfernung sind begrenzt":"vorhanden",""}); l.add(new String[]{"Flugzaun",Flieger.zaunFeld==null?"aus":"an",""});
+        vfListe=l; vfMs=j; return l; }
+    // ---- Flugdaten zum Video (seit 5.4) ----
+    private Videodaten vd; private java.io.File vdOrdner; private long vdAb=0, vdGesichert=0; private String vdLetzte=null; private final java.text.SimpleDateFormat vdIso=new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'",java.util.Locale.ROOT), vdUhr=new java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.ROOT);
+    /** Laeuft eine Videoaufnahme im Flug, entsteht je Sekunde eine Untertitelzeile und ein Punkt der Spur. */
+    private void videoTakt(){ boolean an=filmt&&motoren&&frisch(osdMs)&&(lat!=0||lon!=0);
+        if(an&&vd==null){ try { vdOrdner=new java.io.File(getExternalFilesDir(null),"videodaten"); vdOrdner.mkdirs(); vdIso.setTimeZone(java.util.TimeZone.getTimeZone("UTC")); vd=new Videodaten("video-"+new java.text.SimpleDateFormat("yyyyMMdd-HHmmss",java.util.Locale.ROOT).format(new java.util.Date())); vdAb=uhr(); vdGesichert=uhr(); } catch(RuntimeException e){ vd=null; return; } }
+        if(vd==null) return;
+        if(an){ java.util.Date d=new java.util.Date(); String z=String.format(java.util.Locale.ROOT,"%s   H %.1f m   D %.0f m   %.1f m/s   %d %%   %.0f°\n%.6f, %.6f",vdUhr.format(d),hoehe,Math.max(0,entfernung()),Math.hypot(vNord,vOst),akku,-sicht.neigung(),lat,lon);
+            vd.punkt(kamera.filmSek>0?kamera.filmSek:(uhr()-vdAb)/1000,vdIso.format(d),lat,lon,hoehe,Sprache.fuss?Einheit.um(z,true):z); if(uhr()-vdGesichert>5000) sichereVd(); }
+        if(!filmt){ sichereVd(); if(vd.zahl()>2){ vdLetzte=vd.name; sys("Flugdaten zum Video gespeichert: "+vd.name); } vd=null; } }
+    private void sichereVd(){ Videodaten v=vd; if(v==null||v.zahl()==0) return; vdGesichert=uhr(); final String s=v.srt(), g=v.gpx(), n=v.name; final java.io.File o=vdOrdner; befehle.execute(() -> { for(int i=0;i<2;i++) try(java.io.FileOutputStream f=new java.io.FileOutputStream(new java.io.File(o,n+(i==0?".srt":".gpx")))){ f.write((i==0?s:g).getBytes("UTF-8")); } catch(Exception e){ Protokoll.i(TAG,"VIDEODATEN "+e); } }); }
     void ton(int w){ try { if(ton==null) ton=new android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC,100); ton.startTone(w==Warner.ZIEL?android.media.ToneGenerator.TONE_PROP_BEEP2:w==Warner.ENDE?android.media.ToneGenerator.TONE_CDMA_CONFIRM:w==Warner.AKKU?android.media.ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK:android.media.ToneGenerator.TONE_CDMA_ABBR_ALERT,w==Warner.AKKU?1500:700); } catch(RuntimeException e){ ton=null; } }
     private Object waerme; volatile boolean heiss=false;
     private void waermeAn(){ if(android.os.Build.VERSION.SDK_INT<29) return; android.os.PowerManager.OnThermalStatusChangedListener l=s->{ boolean h=s>=android.os.PowerManager.THERMAL_STATUS_SEVERE; Protokoll.i(TAG,"WAERME Stufe "+s); if(h&&!heiss) sys("Gerät ist heiß: Erkennung rechnet weniger"); heiss=h; }; waerme=l; getSystemService(android.os.PowerManager.class).addThermalStatusListener(l); }

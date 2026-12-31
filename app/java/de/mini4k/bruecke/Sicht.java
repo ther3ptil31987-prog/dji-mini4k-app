@@ -68,6 +68,10 @@ final class Sicht implements Verfolger.Welt {
     /** Wird die Kamera beim naechsten Folgen von selbst gefuehrt? */ boolean kameraFolgt(){ return werte.an("kamerafolgt")&&kameraDa(); }
     public void foto(){ kamera.execute(()->{ if(m.filmt||eigenesVideo) return; modus(0); m.sende(MainActivity.APP,MainActivity.CAM,0x40,0x02,0x01,new byte[]{1},"AUTO FOTO"); }); }
     public void video(boolean ein){ if(ein==eigenesVideo) return; eigenesVideo=ein; kamera.execute(()->{ if(ein){ if(m.filmt) return; modus(1); m.sende(MainActivity.APP,MainActivity.CAM,0x40,0x02,0x02,new byte[]{1},"AUTO REC"); } else m.sende(MainActivity.APP,MainActivity.CAM,0x40,0x02,0x02,new byte[]{0},"AUTO STOP"); }); }
+    @Override public double[] geraet(){ return m.geraetOrt(); }
+    /** Spotlight (seit 5.4): Drehrate in Grad/s und Kameraneigung in Grad nach unten, damit das verfolgte Ziel in der Bildmitte bleibt. null = kein sicheres Ziel. */
+    float[] spot(){ Sehen s=sehen; long j=MainActivity.uhr(); if(!an||s==null||s.spuren.zustand()!=Spuren.VERFOLGT||j-m.livebild.letztesMs>600) return null; Spuren.Spur z=s.spuren.ziel(); if(z==null) return null;
+        double bw=werte.g("bildwinkel"), ex=(z.x-0.5)*bw, ey=(z.y-0.5)*bw*9/16; return new float[]{(float)(Math.abs(ex)<1.5?0:Flieger.grenz(1.3*ex,werte.g("gier"))),(float)(neigung()+0.8*ey)}; }
     public void melde(String t){ m.sys(t); } @Override public long bildAlter(){ return MainActivity.uhr()-m.livebild.letztesMs; }
     private void modus(int k){ if(kModus==k) return; m.sende(MainActivity.APP,MainActivity.CAM,0x40,0x02,0xe1,new byte[]{MainActivity.KCODE[k]},"Modus "+MainActivity.KNAME[k]); kModus=k; m.ui.post(()->{ m.kameraModus=k; m.zeige(); }); try{ Thread.sleep(450); }catch(InterruptedException e){} }
 
@@ -104,7 +108,7 @@ final class Sicht implements Verfolger.Welt {
     void anhalten(){ m.flieger.anhalten("Angehalten: Drohne schwebt, Controller steuert"); }
     /** 4-mal je Sekunde: Programm zu Ende oder abgebrochen? Dann Aufnahme beenden und aufraeumen. */
     private String randWar=null; private long randMs=-60000;
-    void takt(){ Flieger.Programm p=programm; String r=p==null?null:m.flieger.rand; if(r!=null&&randWar==null&&MainActivity.uhr()-randMs>15000){ randMs=MainActivity.uhr(); melde(r+". Drohne wartet dort."); } randWar=r; if(p!=null&&m.flieger.programm()!=p){ programm=null; if(p instanceof Verfolger) ((Verfolger)p).aus(); else if(p instanceof Programme.Ablauf) ((Programme.Ablauf)p).aus(); if(eigenesVideo) video(false); m.kipp.folge(Double.NaN,0); Sehen s=sehen; if(s!=null){ s.verfolger=null; s.suchen=false; } if(p instanceof Programme.Suchflug) buch.an=dauernd; m.zeige(); } }
+    void takt(){ Flieger.Programm p=programm; String r=p==null?null:m.flieger.rand; if(r!=null&&randWar==null&&MainActivity.uhr()-randMs>15000){ randMs=MainActivity.uhr(); melde(r+". Drohne wartet dort."); } randWar=r; if(p!=null&&m.flieger.programm()!=p){ programm=null; if(p instanceof Verfolger) ((Verfolger)p).aus(); else if(p instanceof Programme.Ablauf) ((Programme.Ablauf)p).aus(); if(eigenesVideo) video(false); if(p instanceof Programme.GeraetFolgen) m.ortAus(); m.kipp.folge(Double.NaN,0); Sehen s=sehen; if(s!=null){ s.verfolger=null; s.suchen=false; } if(p instanceof Programme.Suchflug) buch.an=dauernd; m.zeige(); } }
     /** Objekte auch ohne Suchflug eintragen */ volatile boolean dauernd=false;
     /** Ziel und Abstand fuer das Flugprotokoll. */
     String spurText(){ Verfolger v=verfolger(); String r=m.flieger.rand==null?"":" rand="+m.flieger.rand; if(v==null) return programm==null?"":" tut="+tut()+r; Spuren.Spur q=ziel(); return String.format(java.util.Locale.ROOT," zustand=%d abstand=%.1f neigung=%.0f kamera=%.0f bildAlter=%d%s tut=%s",zustand(),v.abstand,neigung(),v.kamera,bildAlter(),q==null?"":String.format(java.util.Locale.ROOT," ziel=%d/%d x=%.3f y=%.3f h=%.3f",q.nr,q.art,q.x,q.y,q.h),tut()+r); }
